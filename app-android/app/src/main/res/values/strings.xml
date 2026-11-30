@@ -101,7 +101,6 @@
     <string name="about_title">关于</string>
     <string name="about_version_unknown">未知</string>
     <string name="about_official_website">官方网站</string>
-    <string name="about_no_website">暂无官网，可通过应用商店关注更新</string>
     <string name="about_website_url">https://kakyla.github.io/FlyShare/</string>
     <string name="about_website_qr_hint">用手机扫一扫，打开官方网站</string>
     <string name="about_agreement">用户协议</string>

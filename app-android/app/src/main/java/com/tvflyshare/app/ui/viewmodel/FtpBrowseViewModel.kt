@@ -14,6 +14,7 @@ import com.tvflyshare.app.uiconfig.components.GlobalToastManager
 import com.tvflyshare.app.filebrowser.model.SortMode
 import com.tvflyshare.app.util.AppException
 import com.tvflyshare.app.util.StoragePermissionUtils
+import com.tvflyshare.app.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -105,8 +106,9 @@ class FtpBrowseViewModel(
     val clientManager = FtpClientManager()
     val browser = FtpBrowser(clientManager)
     private val operator = FtpFileOperator(clientManager, application)
+    private val settingsRepository = SettingsRepository(application)
 
-    private val _uiState = MutableStateFlow(FtpBrowseUiState())
+    private val _uiState = MutableStateFlow(FtpBrowseUiState(sortMode = settingsRepository.getFileSortMode()))
     val uiState: StateFlow<FtpBrowseUiState> = _uiState.asStateFlow()
 
     private val _uiEvent = MutableSharedFlow<FtpUiEvent>()
@@ -222,6 +224,7 @@ class FtpBrowseViewModel(
                 _uiState.update { it.copy(isGridView = !it.isGridView) }
             }
             is FtpUiEvent.SetSortMode -> {
+                settingsRepository.setFileSortMode(event.mode)
                 _uiState.update { it.copy(sortMode = event.mode) }
                 refreshDisplayList()
             }

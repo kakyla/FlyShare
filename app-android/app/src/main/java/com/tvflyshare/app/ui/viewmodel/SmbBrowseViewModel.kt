@@ -113,7 +113,7 @@ class SmbBrowseViewModel(
     val browser = SmbBrowser(clientManager)
     private val operator = SmbFileOperator(clientManager, application)
 
-    private val _uiState = MutableStateFlow(SmbBrowseUiState())
+    private val _uiState = MutableStateFlow(SmbBrowseUiState(sortMode = settingsRepository.getFileSortMode()))
     val uiState: StateFlow<SmbBrowseUiState> = _uiState.asStateFlow()
 
     private val _uiEvent = MutableSharedFlow<SmbUiEvent>()
@@ -213,6 +213,7 @@ class SmbBrowseViewModel(
                 _uiState.update { it.copy(isGridView = !it.isGridView) }
             }
             is SmbUiEvent.SetSortMode -> {
+                settingsRepository.setFileSortMode(event.mode)
                 _uiState.update { it.copy(sortMode = event.mode) }
                 refreshDisplayList()
             }

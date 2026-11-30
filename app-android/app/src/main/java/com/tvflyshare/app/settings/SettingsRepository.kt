@@ -2,6 +2,7 @@ package com.tvflyshare.app.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.tvflyshare.app.filebrowser.model.SortMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_AUTO_FIX_APK_SUFFIX = "auto_fix_apk_suffix"
         private const val KEY_BUILT_IN_PREVIEW = "built_in_preview"
         private const val KEY_SAVE_PATH = "save_path"
+        // 文件列表排序偏好：四种浏览来源共用一份（本地/SMB/FTP/互传），存枚举名；
+        // 2026-11-30 用户反馈"排序选完下次进入又回到按名称"，此前 sortMode 仅存内存从未落盘。
+        private const val KEY_FILE_SORT_MODE = "file_sort_mode"
         const val DEFAULT_SAVE_PATH = ""
         /**
          * 不依赖 App 实例，直接按 context 读保存路径设置。
@@ -101,6 +105,19 @@ class SettingsRepository(context: Context) {
 
     fun setBuiltInPreview(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BUILT_IN_PREVIEW, enabled).apply()
+    }
+
+    /**
+     * 文件列表排序偏好（本地/SMB/FTP/互传共用）。
+     * 存枚举名字符串；旧版本无此键或值非法时安全回退到 NAME_ASC。
+     */
+    fun getFileSortMode(): SortMode {
+        val stored = prefs.getString(KEY_FILE_SORT_MODE, SortMode.NAME_ASC.name) ?: SortMode.NAME_ASC.name
+        return runCatching { SortMode.valueOf(stored) }.getOrDefault(SortMode.NAME_ASC)
+    }
+
+    fun setFileSortMode(mode: SortMode) {
+        prefs.edit().putString(KEY_FILE_SORT_MODE, mode.name).apply()
     }
 
     /**
