@@ -1,7 +1,7 @@
 {
-  "versionCode": 20621,
-  "versionName": "2.6.21",
-  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.21/FlyShare-2.6.21.apk",
-  "apkSha256": "078eaf5033c82fa3d234a36d70c4eef30c84f0fdf54be4c60964ee35f95b9bdb",
-  "updateLog": "添加官网扫码二维码入口，优化界面样式并修复网络图标显示问题"
+  "versionCode": 20622,
+  "versionName": "2.6.22",
+  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.22/FlyShare-2.6.22.apk",
+  "apkSha256": "ff0c8038c23924a6a9688ff6ca97c7a6429dd06a42dbf108d834d4257383323b",
+  "updateLog": "文件列表的排序方式会记住，安装包页删除不再误报要清空整个存储。"
 }

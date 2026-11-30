@@ -12,6 +12,7 @@ import com.tvflyshare.app.util.FileActionUtils
 import com.tvflyshare.app.util.DOWNLOAD_TMP_PREFIX
 import com.tvflyshare.app.util.StoragePermissionUtils
 import com.tvflyshare.app.filebrowser.model.SortMode
+import com.tvflyshare.app.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +56,8 @@ class RemoteBrowseViewModel(application: Application) : AndroidViewModel(applica
         const val HTTP_TIMEOUT_MS = 5000
     }
 
-    private val _uiState = MutableStateFlow(RemoteBrowseUiState())
+    private val settingsRepository = SettingsRepository(application)
+    private val _uiState = MutableStateFlow(RemoteBrowseUiState(sortMode = settingsRepository.getFileSortMode()))
     val uiState: StateFlow<RemoteBrowseUiState> = _uiState.asStateFlow()
 
     private var targetIp: String = ""
@@ -259,6 +261,7 @@ class RemoteBrowseViewModel(application: Application) : AndroidViewModel(applica
 
     /** 切换排序方式（对标 SMB 管理器）：文件夹置顶 + 选定模式排序客户端生效 */
     fun setSortMode(mode: SortMode) {
+        settingsRepository.setFileSortMode(mode)
         _uiState.update { state ->
             state.copy(sortMode = mode, files = sortFileList(state.files, mode))
         }

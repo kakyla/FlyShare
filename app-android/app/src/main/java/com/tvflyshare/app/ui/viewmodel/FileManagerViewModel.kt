@@ -41,6 +41,7 @@ import java.util.Date
 import java.util.Locale
 import com.tvflyshare.app.R
 import com.tvflyshare.app.Constants
+import com.tvflyshare.app.settings.SettingsRepository
 
 data class FileManagerUiState(
     val currentPath: String = Constants.INTERNAL_STORAGE_ROOT,
@@ -108,7 +109,8 @@ sealed class FileManagerUiEvent {
 
 class FileManagerViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(FileManagerUiState())
+    private val settingsRepository = SettingsRepository(application)
+    private val _uiState = MutableStateFlow(FileManagerUiState(sortMode = settingsRepository.getFileSortMode()))
     val uiState: StateFlow<FileManagerUiState> = _uiState.asStateFlow()
 
     private val _singleEvent = MutableSharedFlow<FileManagerUiEvent>()
@@ -236,6 +238,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 refreshDisplayList()
             }
             is FileManagerUiEvent.SetSortMode -> {
+                settingsRepository.setFileSortMode(event.mode)
                 _uiState.update { it.copy(sortMode = event.mode) }
                 refreshDisplayList()
             }

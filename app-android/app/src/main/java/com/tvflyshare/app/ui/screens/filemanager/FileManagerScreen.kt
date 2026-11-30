@@ -716,8 +716,12 @@ fun FileManagerScreen(
             // ── 批量删除确认对话框 ──
             if (uiState.showMultiDeleteConfirmDialog) {
                 // 判定是否处于存储卷根目录且已全选当前目录所有可见项（根目录全选删除）
+                // 2026-11-30 修复：分类视图（安装包/视频/图片等）的 currentPath 仍是存储根，
+                // 但它们只是筛选后的子集，"全选"仅代表选中该分类的全部项，并非删光存储根。
+                // 若不加 isNavigable 限制，在安装包页选中全部 APK 会被误判为 STORAGE_ROOT_SELECT_ALL，
+                // 弹出"即将删除存储根目录全部内容"的高危提示。仅"全部文件"页才可能是根目录全选。
                 val rootSegs = uiState.currentPath.trimEnd('/').split('/').filter { it.isNotEmpty() }
-                val isStorageRoot = rootSegs.size <= 3 && rootSegs.firstOrNull() == "storage"
+                val isStorageRoot = isNavigable && rootSegs.size <= 3 && rootSegs.firstOrNull() == "storage"
                 val isSelectAll = uiState.selectedPaths.isNotEmpty() && uiState.selectedPaths.size == uiState.displayList.size
                 val multiRisk = DeleteRiskClassifier.classify(uiState.selectedPaths.toList(), isStorageRoot, isSelectAll)
                 val onMultiConfirm: () -> Unit = {
