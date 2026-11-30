@@ -3,5 +3,7 @@
   "versionName": "2.6.22",
   "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.22/FlyShare-2.6.22.apk",
   "apkSha256": "ff0c8038c23924a6a9688ff6ca97c7a6429dd06a42dbf108d834d4257383323b",
-  "updateLog": "文件列表的排序方式会记住，安装包页删除不再误报要清空整个存储。"
+  "updateLog": "感谢 zengwk2005 发现的两个问题。
+1.修复（本地、SMB、FTP、互传）排序无法记忆
+2.修复安装包页删除误报"即将删除存储根目录所有文件""
 }
