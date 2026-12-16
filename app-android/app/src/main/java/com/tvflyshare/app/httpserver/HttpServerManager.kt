@@ -263,20 +263,36 @@ object HttpServerManager {
                         val limit = (limitStr?.toIntOrNull() ?: Int.MAX_VALUE).coerceAtLeast(0)
                         val offset = (offsetStr?.toIntOrNull() ?: 0).coerceAtLeast(0)
 
-                        val fileList = targetDir.listFiles()
+                        // 2026-12-16 性能优化：先只按「是否目录 + 名称」排序并分页，只给当前页取
+                        // size/lastModified 等属性；目录标志每个文件只取一次（原先排序比较器里反复
+                        // 调 isDirectory），相对路径用共享根算一次前缀，不再逐文件解析 canonicalPath。
+                        val allFiles = targetDir.listFiles()
                             ?.filter { !isHiddenTempFile(it.name) && !isPrivateAppFile(it.name) }
-                            ?.map { f ->
-                            val relPath = f.canonicalPath.substringAfter(dir.canonicalPath).removePrefix(File.separator)
-                            RemoteFileEntry(
-                                name = f.name,
-                                isDirectory = f.isDirectory,
-                                size = f.length(),
-                                lastModified = f.lastModified(),
-                                path = relPath
+                        val rootCanonical = dir.canonicalPath
+                        val baseRel = targetDir.canonicalPath
+                            .removePrefix(rootCanonical)
+                            .removePrefix(File.separator)
+                        val fileList = allFiles?.let { list ->
+                            val dirFlags = BooleanArray(list.size) { list[it].isDirectory }
+                            val order = list.indices.sortedWith(
+                                compareBy<Int>({ !dirFlags[it] }, { list[it].name })
                             )
-                        }?.sortedWith(compareBy({ !it.isDirectory }, { it.name }))
-                         ?.drop(offset)
-                         ?.take(limit) ?: emptyList()
+                            order.asSequence()
+                                .drop(offset)
+                                .take(limit)
+                                .map { idx ->
+                                    val f = list[idx]
+                                    val relPath = if (baseRel.isEmpty()) f.name else "$baseRel/${f.name}"
+                                    RemoteFileEntry(
+                                        name = f.name,
+                                        isDirectory = dirFlags[idx],
+                                        size = f.length(),
+                                        lastModified = f.lastModified(),
+                                        path = relPath
+                                    )
+                                }
+                                .toList()
+                        } ?: emptyList()
 
                         return newFixedLengthResponse(Response.Status.OK, "application/json", Json.encodeToString(fileList))
                     } else {
@@ -493,18 +509,33 @@ object HttpServerManager {
                     }
 
                     if (targetDir.exists() && targetDir.isDirectory) {
+                        // 2026-12-16 性能优化：目录标志每文件只取一次并预存排序键（原先 map 里
+                        // 反复 isDirectory、排序比较器再次 isDirectory），相对路径用共享根算一次前缀，
+                        // 不再逐文件解析 canonicalPath。
+                        val rootCanonical = dir.canonicalPath
+                        val baseRel = targetDir.canonicalPath
+                            .removePrefix(rootCanonical)
+                            .removePrefix(File.separator)
                         val files = targetDir.listFiles()
                             ?.filter { !isHiddenTempFile(it.name) && !isPrivateAppFile(it.name) }
-                            ?.map { f ->
-                            val relPath = f.canonicalPath.substringAfter(dir.canonicalPath).removePrefix(File.separator)
-                            UploadedFile(
-                                id = relPath,
-                                name = f.name,
-                                size = if (f.isDirectory) 0 else f.length(),
-                                lastModified = f.lastModified(),
-                                isDirectory = f.isDirectory,
-                            )
-                        }?.sortedWith(compareBy({ !it.isDirectory }, { it.name })) ?: emptyList()
+                            ?.let { list ->
+                                val dirFlags = BooleanArray(list.size) { list[it].isDirectory }
+                                val order = list.indices.sortedWith(
+                                    compareBy<Int>({ !dirFlags[it] }, { list[it].name })
+                                )
+                                order.map { idx ->
+                                    val f = list[idx]
+                                    val relPath = if (baseRel.isEmpty()) f.name else "$baseRel/${f.name}"
+                                    val isDir = dirFlags[idx]
+                                    UploadedFile(
+                                        id = relPath,
+                                        name = f.name,
+                                        size = if (isDir) 0 else f.length(),
+                                        lastModified = f.lastModified(),
+                                        isDirectory = isDir,
+                                    )
+                                }
+                            } ?: emptyList()
 
                         return newFixedLengthResponse(Response.Status.OK, "application/json", Json.encodeToString(files))
                     } else {
@@ -725,7 +756,8 @@ object HttpServerManager {
                             try {
                                 tempFile.outputStream().use { out ->
                                     val input = session.inputStream
-                                    val buf = ByteArray(64 * 1024)
+                                    // 2026-12-16 性能优化：256KB 读写缓冲（原 64KB），减少 syscall 次数
+                                    val buf = ByteArray(256 * 1024)
                                     var received = 0L
                                     var lastUpdate = 0L
                                     while (received < totalSize) {
@@ -926,7 +958,8 @@ object HttpServerManager {
             if (contentLength <= 0L) return
             try {
                 val input = session.inputStream
-                val buf = ByteArray(64 * 1024)
+                // 2026-12-16 性能优化：256KB 丢弃缓冲（原 64KB）
+                val buf = ByteArray(256 * 1024)
                 var remaining = contentLength
                 while (remaining > 0) {
                     val n = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())

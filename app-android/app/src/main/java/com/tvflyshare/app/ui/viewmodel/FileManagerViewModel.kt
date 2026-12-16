@@ -123,6 +123,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // 旧目录的后到响应直接丢弃，避免"路径已是 B、列表还是 A"的错位
     private var loadSeq = 0
 
+    // 下拉刷新最短展示时长：数据加载很快时 isRefreshing 会在组件还没完成过渡动画前就变回 false，
+    // 出现刷新图标卡住不消失（2026-12-16 用户反馈）。保证刷新态至少维持这段时间再收起。
+    private var refreshHoldUntil = 0L
+    private var refreshEndJob: Job? = null
+
     // 自动刷新（2026-10-23 用户拍板：只做自动刷新，不做下拉手势与手动刷新图标）：
     // ① 目录监听：正浏览目录的内容变化（传输完成落盘、外部增删）→ 防抖后静默重扫；
     // ② 回到页面的 ON_RESUME 静默重扫兜底（Screen 内实现）。
@@ -372,7 +377,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     _uiState.update { it.copy(titleText = path) }
                     FileScanner.scanDirectory(path)
                         .onSuccess { if (seq == loadSeq) { updateFileList(it); startDirWatcher(path) } }
-                        .onFailure { e: Throwable -> if (seq == loadSeq) _uiState.update { it.copy(loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()), isLoading = false, isRefreshing = false) } }
+                        .onFailure { e: Throwable -> if (seq == loadSeq) finishLoadWithError(e) }
                 }
                 "apk" -> {
                     _uiState.update { it.copy(titleText = getApplication<Application>().getString(R.string.file_manager_title_apk)) }
@@ -381,38 +386,68 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     val autoFixSuffix = (getApplication() as TVTransferApp).settingsRepository.getAutoFixApkSuffix()
                     FileScanner.getApkFiles(6, autoFixSuffix = autoFixSuffix)
                         .onSuccess { if (seq == loadSeq) updateFileList(it) }
-                        .onFailure { e: Throwable -> if (seq == loadSeq) _uiState.update { it.copy(loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()), isLoading = false, isRefreshing = false) } }
+                        .onFailure { e: Throwable -> if (seq == loadSeq) finishLoadWithError(e) }
                 }
                 "video" -> {
                     _uiState.update { it.copy(titleText = getApplication<Application>().getString(R.string.file_manager_title_video)) }
                     FileScanner.getMediaFiles(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
                         .onSuccess { if (seq == loadSeq) updateFileList(it) }
-                        .onFailure { e: Throwable -> if (seq == loadSeq) _uiState.update { it.copy(loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()), isLoading = false, isRefreshing = false) } }
+                        .onFailure { e: Throwable -> if (seq == loadSeq) finishLoadWithError(e) }
                 }
                 "image" -> {
                     _uiState.update { it.copy(titleText = getApplication<Application>().getString(R.string.file_manager_title_image)) }
                     FileScanner.getMediaFiles(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
                         .onSuccess { if (seq == loadSeq) updateFileList(it) }
-                        .onFailure { e: Throwable -> if (seq == loadSeq) _uiState.update { it.copy(loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()), isLoading = false, isRefreshing = false) } }
+                        .onFailure { e: Throwable -> if (seq == loadSeq) finishLoadWithError(e) }
                 }
                 "music", "audio" -> {
                     _uiState.update { it.copy(titleText = getApplication<Application>().getString(R.string.file_manager_title_music)) }
                     FileScanner.getMediaFiles(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
                         .onSuccess { if (seq == loadSeq) updateFileList(it) }
-                        .onFailure { e: Throwable -> if (seq == loadSeq) _uiState.update { it.copy(loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()), isLoading = false, isRefreshing = false) } }
+                        .onFailure { e: Throwable -> if (seq == loadSeq) finishLoadWithError(e) }
                 }
             }
         }
     }
 
+    /** 扫描失败统一收口：保证刷新态按最短展示时长收起，不因异常路径把刷新图标留在屏幕上。 */
+    private fun finishLoadWithError(e: Throwable) {
+        val keepRefreshing = holdRefreshIfNeeded()
+        _uiState.update {
+            it.copy(
+                loadError = AppException.fromThrowable(e).uiMessage.asString(getApplication<Application>()),
+                isLoading = false,
+                isRefreshing = keepRefreshing
+            )
+        }
+    }
+
+    /**
+     * 返回刷新态是否应继续保持：加载完成得太快时，延后到最短展示时长结束再置 false；
+     * 到达/超过时长直接返回 false 由调用方立即清掉。
+     */
+    private fun holdRefreshIfNeeded(): Boolean {
+        val remain = refreshHoldUntil - System.currentTimeMillis()
+        if (remain <= 0L) return false
+        refreshEndJob?.cancel()
+        refreshEndJob = viewModelScope.launch {
+            delay(remain)
+            _uiState.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
+        }
+        return true
+    }
+
     /** 手动下拉刷新：保留现有列表原地更新（不触发全屏转圈），由 PullToRefreshBox 的 isRefreshing 驱动顶部指示器。 */
     fun refresh() {
+        refreshHoldUntil = System.currentTimeMillis() + MIN_REFRESH_SHOW_MS
+        refreshEndJob?.cancel()
         _uiState.update { it.copy(isRefreshing = true, loadError = null) }
         loadFiles(showLoading = false)
     }
 
     private fun updateFileList(newList: List<FileEntry>) {
         val old = _uiState.value.fileList
+        val keepRefreshing = holdRefreshIfNeeded()
         // 自动刷新（目录监听 / 媒体分类轮询）会频繁触发，若内容未变则不重建列表，
         // 避免焦点与滚动位置每次都被重置（媒体库轮询无变化时尤其明显）
         if (old.isNotEmpty() && old.size == newList.size) {
@@ -429,7 +464,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             }
             if (identical) {
                 // 仅清掉 loading 标记，不触碰列表与排序结果
-                _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                _uiState.update { it.copy(isLoading = false, isRefreshing = keepRefreshing) }
                 return
             }
         }
@@ -440,7 +475,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 fileList = newList,
                 displayList = sorted,
                 isLoading = false,
-                isRefreshing = false
+                isRefreshing = keepRefreshing
             )
         }
     }
@@ -510,6 +545,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
+        refreshEndJob?.cancel()
         stopDirWatcher()
         stopMediaStoreObserver()
         super.onCleared()
@@ -517,6 +553,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val DIR_WATCH_DEBOUNCE_MS = 500L
+        // 下拉刷新指示器最短展示时长（ms）：给组件完整走完「出现→收起」过渡，避免极快刷新后图标卡住
+        private const val MIN_REFRESH_SHOW_MS = 400L
         // 内容变化相关事件：新建/删除/改名（移入移出）/写完（传输完成落盘）
         private val DIR_WATCH_EVENTS = FileObserver.CREATE or FileObserver.DELETE or
                 FileObserver.MOVED_FROM or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE

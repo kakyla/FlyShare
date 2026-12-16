@@ -41,6 +41,10 @@ object ThumbnailLoader {
     // 同时解码上限：弱设备友好，避免快速滚动时打满 CPU / 发热掉帧。
     private val decodeSemaphore = Semaphore(4)
 
+    // 视频路径 -> MediaStore _ID 缓存：按「路径+修改时间+大小」做键，文件被替换会自动失效；
+    // 原先每张视频缩略图都要按 DATA 全表查询一次 MediaStore，视频多时滑动卡顿明显。
+    private val videoIdCache = LruCache<String, Long>(128)
+
     // 磁盘缓存护栏（2026-10-31 修）：此前是「超过 600 个文件就彻底停止写入」且无任何淘汰，
     // 而缓存键含 路径+mtime+size——文件一旦被删或被改，旧条目就再也读不到，等于永久垃圾堆在
     // 应用 cache 里；堆满 600 之后新缩略图反而全部不再落盘，冷启动每次都要重新解码。
@@ -48,6 +52,15 @@ object ThumbnailLoader {
     private const val DISK_CACHE_MAX_FILES = 400   // 触发裁剪的条目数
     private const val DISK_CACHE_TRIM_TO = 250     // 裁剪后保留的条目数
     private const val DISK_CACHE_MAX_BYTES = 24L * 1024 * 1024 // 触发裁剪的总字节
+
+    // 磁盘缓存条目数/总字节的进程内估算值（-1 表示尚未扫描目录）：
+    // 原先每写入一张缩略图就 listFiles + 逐文件 length 统计一遍，400 个文件时固定开销很高；
+    // 现在日常写入只做 O(1) 记账，越过阈值才真正扫描目录并裁剪。
+    private val diskTrimLock = Any()
+    private var diskEntryEstimate = -1
+    private var diskBytesEstimate = 0L
+
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
     private val VIDEO_EXTS = setOf("mp4", "mkv", "mov", "avi", "wmv", "flv", "rmvb", "ts", "m4v")
@@ -75,20 +88,21 @@ object ThumbnailLoader {
         isVideo: Boolean,
         reqSize: Int,
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val key = cacheKey(path, lastModified, size, isVideo, reqSize)
-
-        // ① 内存缓存命中
-        memoryCache.get(key)?.let { return@withContext it }
+        // ① 内存缓存命中：内存键直接用原始串，命中时不必先做 SHA-256；
+        // 哈希文件名只用于磁盘缓存，未命中内存后再算。
+        val memoryKey = "$path|$lastModified|$size|${if (isVideo) 'v' else 'i'}|$reqSize"
+        memoryCache.get(memoryKey)?.let { return@withContext it }
 
         // ② 磁盘缓存命中（应用私有 cache，卸载即清）
         val dir = File(context.cacheDir, "thumbnails")
+        val diskKey = diskCacheKey(memoryKey)
         runCatching {
-            val disk = File(dir, key)
+            val disk = File(dir, diskKey)
             if (disk.exists()) {
                 BitmapFactory.decodeFile(disk.absolutePath)?.let {
                     // 命中即视为最近使用：更新 mtime，让 LRU 裁剪时不会把它当旧条目删掉
                     runCatching { disk.setLastModified(System.currentTimeMillis()) }
-                    memoryCache.put(key, it)
+                    memoryCache.put(memoryKey, it)
                     return@withContext it
                 }
             }
@@ -101,13 +115,13 @@ object ThumbnailLoader {
         // ② isActive 是 kotlinx.coroutines 的扩展属性，需在文件顶部 import 才能使用。
         if (!isActive) return@withContext null
         val bmp = decodeSemaphore.withPermit {
-            if (isVideo) loadVideoThumbnail(context, path, reqSize)
+            if (isVideo) loadVideoThumbnail(context, path, reqSize, "$path|$lastModified|$size")
             else PreviewSupport.decodeBitmap(File(path), reqSize, reqSize).getOrNull()?.bitmap
         } ?: return@withContext null
 
-        memoryCache.put(key, bmp)
+        memoryCache.put(memoryKey, bmp)
         // 落磁盘缓存（不阻塞调用方）
-        runCatching { storeToDisk(dir, File(dir, key), bmp) }
+        runCatching { storeToDisk(dir, File(dir, diskKey), bmp) }
         bmp
     }
 
@@ -115,8 +129,8 @@ object ThumbnailLoader {
      * 视频缩略图：按路径精确反查 MediaStore 视频 _ID，再取系统缓存的 MINI_KIND 缩略图。
      * 这是系统已缓存的帧，几乎零成本；绝不自己用 MediaMetadataRetriever 抽首帧。
      */
-    private fun loadVideoThumbnail(context: Context, path: String, reqSize: Int): Bitmap? {
-        val id = runCatching {
+    private fun loadVideoThumbnail(context: Context, path: String, reqSize: Int, idKey: String): Bitmap? {
+        val id = videoIdCache.get(idKey) ?: runCatching {
             context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Video.Media._ID),
@@ -126,7 +140,7 @@ object ThumbnailLoader {
             )?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getLong(0) else null
             }
-        }.getOrNull() ?: return null
+        }.getOrNull()?.also { videoIdCache.put(idKey, it) } ?: return null
 
         val thumb = runCatching {
             @Suppress("DEPRECATION")
@@ -148,7 +162,12 @@ object ThumbnailLoader {
 
     private fun storeToDisk(dir: File, file: File, bmp: Bitmap) {
         if (!dir.exists() && !dir.mkdirs()) return
+        var existed = false
+        var oldLen = 0L
+        var newLen = 0L
         runCatching {
+            existed = file.exists()
+            oldLen = if (existed) file.length() else 0L
             // WebP 有损（quality 80）：缩略图不需要无损，同等观感下体积远小于 PNG。
             // API 30 起 WEBP 常量被拆成 WEBP_LOSSY / WEBP_LOSSLESS，按需分流（minSdk 21 仍走 WEBP）。
             @Suppress("DEPRECATION")
@@ -158,42 +177,62 @@ object ThumbnailLoader {
                 Bitmap.CompressFormat.WEBP
             }
             file.outputStream().use { out -> bmp.compress(format, 80, out) }
+            newLen = if (file.exists()) file.length() else 0L
             runCatching { file.setLastModified(System.currentTimeMillis()) }
         }
-        // 写完后按 LRU 裁一次：先删最久没被读/写的条目，而不是像以前那样直接停止写入
-        trimDiskCache(dir)
+        // 写完后按 LRU 检查一次：先删最久没被读/写的条目，而不是像以前那样直接停止写入
+        if (newLen > 0L) trimDiskCache(dir, existed, oldLen, newLen)
     }
 
     /**
-     * 磁盘缓存 LRU 裁剪：只有当条目数或总字节越过阈值才动手，裁到 3/4 水位为止，
-     * 避免每次写入都遍历目录。全程在 IO 线程，且整体包在 runCatching 里，失败不影响出图。
+     * 磁盘缓存 LRU 裁剪：只有当条目数或总字节越过阈值才动手，裁到 3/4 水位为止。
+     * 日常写入只更新进程内计数（O(1)），越线才真正遍历目录；
+     * 首次写入时扫描一次已有缓存目录初始化计数。全程在 IO 线程，失败不影响出图。
      */
-    private fun trimDiskCache(dir: File) {
-        runCatching {
-            val files = dir.listFiles()?.toMutableList() ?: return
-            var totalBytes = files.sumOf { it.length() }
-            if (files.size <= DISK_CACHE_MAX_FILES && totalBytes <= DISK_CACHE_MAX_BYTES) return
+    private fun trimDiskCache(dir: File, overwrote: Boolean, oldLen: Long, newLen: Long) {
+        synchronized(diskTrimLock) {
+            runCatching {
+                if (diskEntryEstimate < 0) {
+                    val files = dir.listFiles() ?: return
+                    diskEntryEstimate = files.size
+                    diskBytesEstimate = files.sumOf { it.length() }
+                } else {
+                    if (!overwrote) diskEntryEstimate += 1
+                    diskBytesEstimate = (diskBytesEstimate + newLen - oldLen).coerceAtLeast(0L)
+                }
+                if (diskEntryEstimate <= DISK_CACHE_MAX_FILES && diskBytesEstimate <= DISK_CACHE_MAX_BYTES) return
 
-            files.sortBy { it.lastModified() } // 最久未用的排前面
-            val targetBytes = DISK_CACHE_MAX_BYTES * 3 / 4
-            while (files.size > DISK_CACHE_TRIM_TO || totalBytes > targetBytes) {
-                val oldest = files.removeAt(0)
-                val len = oldest.length()
-                if (oldest.delete()) totalBytes -= len
-                if (files.isEmpty()) break
+                val files = dir.listFiles()?.toMutableList() ?: return
+                var totalBytes = files.sumOf { it.length() }
+                if (files.size <= DISK_CACHE_MAX_FILES && totalBytes <= DISK_CACHE_MAX_BYTES) {
+                    diskEntryEstimate = files.size
+                    diskBytesEstimate = totalBytes
+                    return
+                }
+
+                files.sortBy { it.lastModified() } // 最久未用的排前面
+                val targetBytes = DISK_CACHE_MAX_BYTES * 3 / 4
+                while (files.size > DISK_CACHE_TRIM_TO || totalBytes > targetBytes) {
+                    val oldest = files.removeAt(0)
+                    val len = oldest.length()
+                    if (oldest.delete()) totalBytes -= len
+                    if (files.isEmpty()) break
+                }
+                diskEntryEstimate = files.size
+                diskBytesEstimate = totalBytes
             }
         }
     }
 
-    private fun cacheKey(
-        path: String,
-        lastModified: Long,
-        size: Long,
-        isVideo: Boolean,
-        reqSize: Int,
-    ): String {
-        val raw = "$path|$lastModified|$size|${if (isVideo) 'v' else 'i'}|$reqSize"
+    /** 磁盘缓存文件名：SHA-256 十六进制（与原 cacheKey 输出一致，已有磁盘缓存在升级后仍可命中）。 */
+    private fun diskCacheKey(raw: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
+        val chars = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
     }
 }

@@ -13,6 +13,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 文件扫描器
@@ -27,10 +28,13 @@ object FileScanner {
     /**
      * 2026-10-10 审计修复：SimpleDateFormat 非线程安全——本 object 的扫描均跑在多线程
      * Dispatchers.IO 上，原先共享单例实例并发 format() 会产出乱码日期甚至内部越界异常
-     * （被 runCatching 吞掉表现为整列表偶发为空）。改为每次调用新建实例（对齐 TimeUtils 做法）。
+     * （被 runCatching 吞掉表现为整列表偶发为空）。改为每次扫描新建一个实例（对齐 TimeUtils 做法）。
+     *
+     * 2026-12-16 性能优化：每个文件只取一次属性、每次扫描只建一个日期格式化器，
+     * 避免原先每个条目多次 stat 与逐个 new SimpleDateFormat 的固定开销。
      */
-    private fun formatDate(timestamp: Long): String =
-        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+    private fun newDateFormatter(): SimpleDateFormat =
+        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
 
     /**
      * 扫描指定目录
@@ -48,33 +52,49 @@ object FileScanner {
             val files = dir.listFiles()
                 ?: return@runCatching emptyList()
 
-            // 分类：目录 vs 文件
-            val dirs = files.filter { it.isDirectory }
-                .sortedBy { it.name.lowercase() }
-            val regularFiles = files.filter { it.isFile }
-                .sortedBy { it.name.lowercase() }
+            // 分类：目录 vs 文件（每个条目只 stat 一次，结果缓存供后续复用）
+            val dirs = ArrayList<File>()
+            val regularFiles = ArrayList<File>()
+            for (file in files) {
+                if (file.isDirectory) {
+                    dirs.add(file)
+                } else if (file.isFile) {
+                    regularFiles.add(file)
+                }
+            }
+            dirs.sortBy { it.name.lowercase() }
+            regularFiles.sortBy { it.name.lowercase() }
 
-            // 合并：先目录后文件
-            (dirs + regularFiles).map { file ->
-                val childCount = if (file.isDirectory) {
+            val formatter = newDateFormatter()
+            val dirCount = dirs.size
+            val ordered = dirs + regularFiles
+            // 合并：先目录后文件；按下标判目录，避免再次 stat 或 O(n) 集合查找
+            ordered.mapIndexed { index, file ->
+                val isDirectory = index < dirCount
+                val childCount = if (isDirectory) {
                     // 2026-10-04 审计 P2 修复：排除隐藏文件，与列表默认过滤口径一致
                     file.listFiles()?.count { !it.name.startsWith(".") } ?: 0
                 } else {
                     0
                 }
+                val size = if (isDirectory) 0L else file.length()
+                val lastModified = file.lastModified()
                 FileEntry(
                     name = file.name,
                     path = file.absolutePath,
-                    isDirectory = file.isDirectory,
-                    size = if (file.isFile) file.length() else 0L,
-                    lastModified = file.lastModified(),
-                    sizeText = if (file.isFile) FileVisualUtils.formatFileSize(file.length()) else "",
-                    dateText = formatDate(file.lastModified()),
+                    isDirectory = isDirectory,
+                    size = size,
+                    lastModified = lastModified,
+                    sizeText = if (isDirectory) "" else FileVisualUtils.formatFileSize(size),
+                    dateText = formatter.format(Date(lastModified)),
                     childCount = childCount,
                 )
             }
         }
     }
+
+    /** 记录不支持聚合投影的媒体 URI（值为 true 表示不支持），避免重复尝试失败查询。 */
+    private val mediaAggregateCountUnsupported = ConcurrentHashMap<Uri, Boolean>()
 
     private val videoExtensions = listOf(".mp4", ".mkv", ".mov", ".avi", ".wmv", ".flv", ".rmvb")
     private val imageExtensions = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
@@ -105,6 +125,32 @@ object FileScanner {
     suspend fun getMediaCount(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         try {
             val (selection, selectionArgs) = buildMediaSelection(uri)
+            // 2026-12-16 性能优化：原先把全部匹配行读进游标只为取 cursor.count，
+            // 图库上万条时要把每行都从 MediaProvider 搬过来。先尝试让数据库直接 COUNT(*)
+            // 只回一行（面向 MediaStore 的聚合投影）；任何机型不支持该投影时原样回退到
+            // 逐行查询，数值口径完全一致，不改变现有功能。不支持的 URI 记忆一次，
+            // 之后直接走旧路径，避免每次多一次失败查询（防负优化）。
+            val aggregate = if (mediaAggregateCountUnsupported[uri] != true) {
+                try {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf("COUNT(*) AS count"),
+                        selection,
+                        selectionArgs,
+                        null
+                    )?.use { cursor ->
+                        // 必须确认第一列确实是 COUNT 的结果列，避免个别实现忽略投影返回默认列时把 ID 当数量
+                        if (cursor.moveToFirst() && cursor.columnCount > 0 &&
+                            cursor.getColumnName(0).equals("count", ignoreCase = true)
+                        ) cursor.getLong(0) else null
+                    }.also { if (it == null) mediaAggregateCountUnsupported[uri] = true }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    mediaAggregateCountUnsupported[uri] = true
+                    null
+                }
+            } else null
+            if (aggregate != null) return@withContext aggregate.toInt()
             context.contentResolver.query(
                 uri,
                 arrayOf(MediaStore.MediaColumns._ID),
@@ -127,9 +173,18 @@ object FileScanner {
         try {
             val results = mutableListOf<FileEntry>()
             val (selection, selectionArgs) = buildMediaSelection(uri)
+            val formatter = newDateFormatter()
+            // 只取用得到的列（原先传 null 拉全表所有列，包含缩略图/描述等大字段）；
+            // 列与取值逻辑保持不变，输出与原先一致。
+            val projection = arrayOf(
+                MediaStore.MediaColumns.DATA,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_MODIFIED,
+            )
             context.contentResolver.query(
                 uri,
-                null, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+                projection, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
             )?.use { cursor ->
                 val pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
                 val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -152,7 +207,7 @@ object FileScanner {
                             size = size,
                             lastModified = date,
                             sizeText = FileVisualUtils.formatFileSize(size),
-                            dateText = formatDate(date),
+                            dateText = formatter.format(Date(date)),
                         )
                     )
                 }
@@ -209,6 +264,7 @@ object FileScanner {
         try {
             val rootDir = Environment.getExternalStorageDirectory()
             val results = mutableListOf<FileEntry>()
+            val formatter = newDateFormatter()
             fun collectApkFiles(dir: File, depth: Int) {
                 if (depth <= 0 || !dir.exists() || !dir.isDirectory) return
                 if (job?.isActive == false) throw CancellationException() // 取消检查点，同 countApkFiles
@@ -218,15 +274,19 @@ object FileScanner {
                         // 开启自动修正时，遍历中顺手把 .apk1/.apk.1 还原为 .apk 并计入，避免二次遍历外置存储
                         val f = if (autoFixSuffix) restoreApkSuffix(file) else file
                         if (f.name.endsWith(".apk", ignoreCase = true)) {
+                            // 2026-12-16 性能优化：每个属性只取一次（原先 length/lastModified 各取两遍），
+                            // 日期格式化器整个扫描复用同一个。
+                            val size = f.length()
+                            val lastModified = f.lastModified()
                             results.add(
                                 FileEntry(
                                     name = f.name,
                                     path = f.absolutePath,
                                     isDirectory = false,
-                                    size = f.length(),
-                                    lastModified = f.lastModified(),
-                                    sizeText = FileVisualUtils.formatFileSize(f.length()),
-                                    dateText = formatDate(f.lastModified()),
+                                    size = size,
+                                    lastModified = lastModified,
+                                    sizeText = FileVisualUtils.formatFileSize(size),
+                                    dateText = formatter.format(Date(lastModified)),
                                 )
                             )
                         }
@@ -320,9 +380,13 @@ object FileScanner {
      * 也供 `fixApkSuffix` 复用。
      */
     private fun restoreApkSuffix(file: File): File {
+        val name = file.name
+        // 2026-12-16 性能优化：全盘扫描时绝大多数文件与 .apk 无关，原先对每个文件都
+        // lowercase() 分配字符串再做匹配；先做无分配的忽略大小写判断，绝大多数直接返回。
+        if (name.endsWith(".apk", ignoreCase = true)) return file // 已是标准 apk，无需处理
+        if (!name.contains(".apk", ignoreCase = true)) return file
         if (!file.isFile) return file
-        val lower = file.name.lowercase()
-        if (lower.endsWith(".apk")) return file // 已是标准 apk，无需处理
+        val lower = name.lowercase()
         val idx = lower.lastIndexOf(".apk")
         if (idx < 0) return file // 文件名根本不含 .apk
         val tail = lower.substring(idx + 4) // ".apk" 之后的尾缀
