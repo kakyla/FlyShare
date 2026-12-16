@@ -12,6 +12,9 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import android.util.Log
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import com.tvflyshare.app.Constants
 import com.tvflyshare.app.R
 
@@ -282,6 +285,31 @@ object FileOperations {
     }
 
     /**
+     * 整文件复制：语义对齐 Kotlin 标准库 `copyTo(overwrite = true)`（目标已存在先删、失败清理半成品），
+     * 但缓冲从标准库默认 8KB 提升到 256KB，减少本地大文件复制时的读写调用次数。
+     */
+    private fun copyFileWithLargeBuffer(src: File, dest: File) {
+        if (dest.exists() && !dest.delete()) {
+            throw FileNotFoundException("Cannot delete destination: $dest")
+        }
+        try {
+            FileInputStream(src).use { input ->
+                FileOutputStream(dest).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            runCatching { if (dest.exists()) dest.delete() }
+            throw e
+        }
+    }
+
+    /**
      * 递归复制文件或目录
      */
     private fun copyRecursively(src: File, dest: File): Boolean {
@@ -301,7 +329,7 @@ object FileOperations {
                 }
                 true
             } else {
-                src.copyTo(dest, overwrite = true)
+                copyFileWithLargeBuffer(src, dest)
                 true
             }
         } catch (e: Exception) {

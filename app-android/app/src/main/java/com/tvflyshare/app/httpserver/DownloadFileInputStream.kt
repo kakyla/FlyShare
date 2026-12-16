@@ -29,6 +29,8 @@ internal class DownloadFileInputStream(
 
     private var stream: FileInputStream? = null
     private var remaining: Long = length.coerceAtLeast(0)
+    // 单字节读取复用同一个缓冲，避免每次 read() 分配一个 ByteArray(1)
+    private val singleByte = ByteArray(1)
 
     private fun ensureOpen(): FileInputStream {
         stream?.let { return it }
@@ -58,9 +60,8 @@ internal class DownloadFileInputStream(
     }
 
     override fun read(): Int {
-        val one = ByteArray(1)
-        val n = read(one, 0, 1)
-        return if (n <= 0) -1 else one[0].toInt() and 0xFF
+        val n = read(singleByte, 0, 1)
+        return if (n <= 0) -1 else singleByte[0].toInt() and 0xFF
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {

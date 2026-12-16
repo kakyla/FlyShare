@@ -85,7 +85,9 @@ class FtpFileOperator(
                 val tmpFile = File(localDir, ".${safeName}.flyshare_dl_tmp")
                 val totalSize = entry.size
                 var downloaded = 0L
-                val buffer = ByteArray(64 * 1024)
+                // 2026-12-16 性能优化：256KB 缓冲区（原 64KB）；进度回调 100ms 节流，结束补发最终进度
+                val buffer = ByteArray(256 * 1024)
+                var lastNotify = 0L
                 var finished = false
                 try {
                     input.use { inp ->
@@ -96,11 +98,19 @@ class FtpFileOperator(
                                 fos.write(buffer, 0, read)
                                 downloaded += read
                                 if (totalSize > 0) {
-                                    val percent = ((downloaded * 100) / totalSize).toInt()
-                                    progressCallback?.onProgress(downloaded, totalSize, percent)
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastNotify >= 100L) {
+                                        lastNotify = now
+                                        val percent = ((downloaded * 100) / totalSize).toInt()
+                                        progressCallback?.onProgress(downloaded, totalSize, percent)
+                                    }
                                 }
                             }
                         }
+                    }
+                    if (totalSize > 0) {
+                        val percent = ((downloaded * 100) / totalSize).toInt()
+                        progressCallback?.onProgress(downloaded, totalSize, percent)
                     }
                     // 必须调用以结束传输并取回最终回复码
                     val ok = client.completePendingCommand()

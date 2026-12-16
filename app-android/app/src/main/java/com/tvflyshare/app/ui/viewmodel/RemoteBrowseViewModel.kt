@@ -656,7 +656,7 @@ class RemoteBrowseViewModel(application: Application) : AndroidViewModel(applica
         try {
             connection.outputStream.use { out ->
                 FileInputStream(file).use { input ->
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(256 * 1024)
                     var bytesRead: Int
                     var sent = 0L
                     var lastNotify = 0L
@@ -747,7 +747,7 @@ class RemoteBrowseViewModel(application: Application) : AndroidViewModel(applica
         try {
             connection.inputStream.use { input ->
                 FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(256 * 1024)
                     var bytesRead: Int
                     var received = 0L
                     var lastNotify = 0L

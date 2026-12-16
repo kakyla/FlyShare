@@ -1,7 +1,7 @@
 {
-  "versionCode": 20622,
-  "versionName": "2.6.22",
-  "apkSha256": "ff0c8038c23924a6a9688ff6ca97c7a6429dd06a42dbf108d834d4257383323b",
-  "updateLog": "感谢 zengwk2005 发现的两个问题。\n1.修复（本地、SMB、FTP、互传）排序无法记忆\n2.修复安装包页删除误报\"即将删除存储根目录所有文件\"",
-  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.22/FlyShare-2.6.22.apk"
+  "versionCode": 20623,
+  "versionName": "2.6.23",
+  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.23/FlyShare-2.6.23.apk",
+  "apkSha256": "d8e981089533fdb6fb0cb0e278a0c2f7b08c408249888fba2ba291b3282171c1",
+  "updateLog": "优化了文件扫描、列表加载、缩略图与传输性能，并修复下拉刷新图标不消失的问题。"
 }

@@ -287,7 +287,9 @@ internal class SmbInternalTransferOperator(
 
             val totalSize = fileEntry.size
             var copied = 0L
-            val buffer = ByteArray(64 * 1024)
+            // 2026-12-16 性能优化：256KB 缓冲区（原 64KB）；进度回调 100ms 节流，结束补发最终进度
+            val buffer = ByteArray(256 * 1024)
+            var lastNotify = 0L
 
             srcFile.use { src ->
                 destFile.use { dest ->
@@ -299,13 +301,21 @@ internal class SmbInternalTransferOperator(
                                 output.write(buffer, 0, read)
                                 copied += read
                                 if (totalSize > 0) {
-                                    val percent = ((copied * 100) / totalSize).toInt()
-                                    progressCallback?.onProgress(copied, totalSize, percent)
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastNotify >= 100L) {
+                                        lastNotify = now
+                                        val percent = ((copied * 100) / totalSize).toInt()
+                                        progressCallback?.onProgress(copied, totalSize, percent)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+            if (totalSize > 0) {
+                val percent = ((copied * 100) / totalSize).toInt()
+                progressCallback?.onProgress(copied, totalSize, percent)
             }
 
             Log.i(SMB_FILE_OP_TAG, "Copied within SMB: ${fileEntry.path} -> $newPath")
