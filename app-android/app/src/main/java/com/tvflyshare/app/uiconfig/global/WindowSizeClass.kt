@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * 车机显示适配后主内容区的实际可用尺寸（dp）。
@@ -53,12 +54,13 @@ enum class WindowHeightClass {
  * 窗口自适应信息：宽度档位 + 高度档位 + 是否 TV 设备 + 实际布局尺寸。
  *
  * 【数据源：必须用 Compose 实际可用布局尺寸，不能直接用 Configuration.screenWidthDp】
- * MainActivity 按 480dp 基座缩放了 LocalDensity（scale = smallestWidthDp/480，上限 1.0），
+ * MainActivity 会缩放 LocalDensity（统一走 TvTheme.uiDensityScale：短边不足 480dp 时按
+ * smallestWidthDp/480 缩小；超宽低密度屏短边超过 540dp 时按比例放大密度把它压回 540dp），
  * 而 Configuration.screenWidthDp 由**系统密度**推导、不含该缩放，两者相差可达 22%：
  * 1080×2400@2.75 手机横屏时 screenWidthDp=873，但 Compose 实际可用布局宽达 1067dp。
  * 用系统值判档会系统性低估手机可用空间，正是 2026-10-24「横屏误用竖屏网格」的直接原因。
  * 故此处按同一公式反算：Compose 实际布局宽 = screenWidthDp ÷ densityScale
- * （densityScale 与 MainActivity 的缩放完全同源，基座常量已登记在 TvTheme.uiDensityBaseWidthDp）。
+ * （densityScale 与 MainActivity 完全同源，统一调用 TvTheme.uiDensityScale）。
  *
  * isTv 单独暴露的原因：部分低端电视/盒子（如 720p，宽约 640dp）会落入 MEDIUM 档，
  * 但电视场景必须按横屏宽屏布局处理（TV 设备运行时已锁横屏，见 MainActivity），
@@ -107,6 +109,25 @@ data class WindowAdaptiveInfo(
 }
 
 /**
+ * 屏幕高度（dp）换算成 Compose 实际布局高度，2026-12-28 补登。
+ *
+ * 直接读 Configuration.screenHeightDp 拿到的是系统密度下的 dp，不含 MainActivity 的
+ * 密度缩放；超宽低密度车机被放大密度后它会是实际值的 2 倍（弹窗/侧栏的「最高占屏
+ * 95%」会变成接近两屏高）。这里与 rememberWindowAdaptiveInfo 同一公式反算。
+ */
+@Composable
+fun rememberWindowHeightDp(): Float {
+    val configuration = LocalConfiguration.current
+    val displayMetrics = LocalContext.current.resources.displayMetrics
+    val densityScale = TvTheme.uiDensityScale(
+        smallestWidthDp = configuration.smallestScreenWidthDp.toFloat(),
+        widthPx = displayMetrics.widthPixels,
+        heightPx = displayMetrics.heightPixels
+    ).coerceAtLeast(0.25f)
+    return configuration.screenHeightDp / densityScale
+}
+
+/**
  * 计算当前窗口自适应信息，窗口尺寸变化时自动重组。
  */
 @Composable
@@ -120,16 +141,17 @@ fun rememberWindowAdaptiveInfo(): WindowAdaptiveInfo {
     // 这正是 2026-10-24「横屏误用竖屏网格」误判的直接原因。
     //
     // 换算：Compose 实际布局宽 = screenWidthDp ÷ scale
-    // （scale 与 MainActivity 中 density 缩放完全同源，同一常量、同一公式）。
+    // （scale 与 MainActivity 完全同源，统一走 TvTheme.uiDensityScale；2026-12-28 起
+    // 该函数还包含超宽低密度屏的密度封顶，这里是同一条公式，不能各写一份）。
     //
-    // coerceIn(0.25f, 1f) 的上下界：
-    //   上界 1.0 —— 与 MainActivity 一致（scale 不超过 1，大屏不放大）。
-    //   下界 0.25 —— 防御 smallestScreenWidthDp 返回 0（极少数异常 ROM/窗口尚未布局完成时
-    //   会短暂为 0），否则除零会让 widthDp 变成 Infinity 导致布局异常。
-    //   0.25 对应 smallestWidthDp=120dp，远低于任何真实设备（最小也在 320dp 左右），
-    //   取它既能拦住除零，又不会影响任何真实形态的判定结论。
-    val densityScale = (configuration.smallestScreenWidthDp.toFloat() /
-        TvTheme.uiDensityBaseWidthDp).coerceIn(0.25f, 1f)
+    // coerceAtLeast(0.25f)：防御 smallestScreenWidthDp 异常为 0 时除零（helper 内已兜底
+    // 返回 1f，这里再留一道下界，避免 widthDp 变成 Infinity 导致布局异常）。
+    val displayMetrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+    val densityScale = TvTheme.uiDensityScale(
+        smallestWidthDp = configuration.smallestScreenWidthDp.toFloat(),
+        widthPx = displayMetrics.widthPixels,
+        heightPx = displayMetrics.heightPixels
+    ).coerceAtLeast(0.25f)
     // 车机显示适配开启时，按主内容区实际宽高判档（见 LocalAdaptiveContentSize）；
     // 关闭时沿用整屏宽度。
     val contentSize = LocalAdaptiveContentSize.current

@@ -29,7 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
+import com.tvflyshare.app.uiconfig.global.rememberWindowHeightDp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +68,7 @@ fun TvSideMenu(
     // 2026-10-30 修复：原实现用普通 Column 直接摆条目，一旦「条目数 × 52dp + 标题 + 间距」
     // 超过 95% 屏高（手机横屏、低高度窗口）就被裁掉底部——多选面板的「取消」只剩半截。
     // 改为 LazyColumn 承载：内容放得下时行为完全一致，放不下时在面板内滚动，不再裁切。
-    val maxMenuHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.95f).dp }
+    val maxMenuHeight = (rememberWindowHeightDp() * 0.95f).dp
 
     LazyColumn(
         modifier = modifier

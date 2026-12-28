@@ -136,12 +136,13 @@ class SettingsRepository(context: Context) {
     fun getCarAdapt(): CarAdaptConfig = readCarAdapt()
 
     /** 开关切换：默认四边全 0，打开只启用校准，不自动改数值；关闭只停用，不清掉已调好的数值。
-     *  打开总开关时「背景跟着一起收」随之默认开启（用户之后仍可单独关掉）。 */
+     *  打开总开关时「背景跟着一起收」随之默认开启（用户之后仍可单独关掉）。
+     *  手动开关过也记为「已处理过」（promptDismissed=true），之后首次提示不再弹出。 */
     fun setCarAdaptEnabled(enabled: Boolean) {
         val current = _carAdaptFlow.value
         writeCarAdapt(
-            if (enabled) current.copy(enabled = true, shrinkBackground = true)
-            else current.copy(enabled = false)
+            if (enabled) current.copy(enabled = true, shrinkBackground = true, promptDismissed = true)
+            else current.copy(enabled = false, promptDismissed = true)
         )
     }
 

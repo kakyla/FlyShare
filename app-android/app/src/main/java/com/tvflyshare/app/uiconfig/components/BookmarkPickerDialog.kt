@@ -13,12 +13,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tvflyshare.app.R
 import com.tvflyshare.app.uiconfig.global.LocalAdaptiveContentSize
 import com.tvflyshare.app.uiconfig.global.TvTheme
+import com.tvflyshare.app.uiconfig.global.rememberWindowHeightDp
 
 /**
  * 收藏夹选择弹窗（本机 / SMB 共用）。
@@ -45,7 +45,7 @@ fun BookmarkPickerDialog(
     val listMaxHeight = if (adaptiveHeight != null) {
         (adaptiveHeight * 0.45f).dp
     } else {
-        with(LocalConfiguration.current) { (screenHeightDp * 0.45f).dp }
+        (rememberWindowHeightDp() * 0.45f).dp
     }
 
     TvAlertDialog(

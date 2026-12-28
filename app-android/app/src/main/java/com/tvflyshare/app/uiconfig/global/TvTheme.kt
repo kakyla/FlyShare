@@ -246,20 +246,63 @@ object TvTheme {
     /**
      * UI 等比缩放基座宽度（dp），2026-10-28 补登。
      *
-     * MainActivity 按此基座整体缩放 Compose 渲染密度：
-     * scale = min(smallestScreenWidthDp / uiDensityBaseWidthDp, 1.0)。
+     * MainActivity 按此基座整体缩放 Compose 渲染密度，唯一公式见 [uiDensityScale]：
+     * - 普通形态：`min(smallestScreenWidthDp / uiDensityBaseWidthDp, 1.0)`；
+     * - 超宽低密度屏（物理长宽比 ≥ [uiUltraWideMinAspect] 且逻辑短边 > [uiDensityMaxShortSideDp]）：
+     *   改为放大密度把逻辑短边压回 [uiDensityMaxShortSideDp]（2026-12-28 补）。
      *
-     * 实测各形态的 scale（2026-10-29 审计时按真实设备参数核算修正，
+     * 实测普通形态的 scale（2026-10-29 审计时按真实设备参数核算修正，
      * 此前注释称「手机 scale≈1.0 不缩放」与实际相反，已纠正）：
      * - 手机短边典型 360~411dp → scale ≈ 0.75~0.86：
      *   即**手机上 UI 被等比缩小**，把屏幕换算拉宽到等效 480dp 宽再渲染，
      *   这是刻意做的「窄屏也能完整放下 4 组内容」的补偿，不是不缩放。
-     * - 平板 / TV 短边 ≥600dp → scale = 1.0，不缩放，按原始 dp 渲染。
+     * - 平板 / TV 短边 ≥600dp 且非超宽低密度屏 → scale = 1.0，不缩放，按原始 dp 渲染。
      *
      * 登记在此处的目的：窗口自适应判定需要按**同一公式**反算 Compose 实际可用布局尺寸
      * （见 WindowSizeClass.rememberWindowAdaptiveInfo），避免两处各写一份常量而漂移。
      */
     const val uiDensityBaseWidthDp: Float = 480f
+
+    /**
+     * 超宽低密度屏（如 2880×1080 车机被系统按 160dpi 上报）的逻辑短边封顶（dp），
+     * 2026-12-28 补登。
+     *
+     * 背景：车机/电视的 UI 设计基座是短边约 480~540dp（普通 1080p 电视按 320dpi
+     * 折算为 960×540dp）。部分超宽车机把高分辨率屏按 160dpi 上报，逻辑尺寸被放大到
+     * 2880×1080dp——字号、图标仍是固定 sp/dp 值，于是只占屏宽的零头，磁贴却被权重拉宽，
+     * 形成「格子巨大、内容一小撮」。
+     *
+     * 规则（[uiDensityScale]，MainActivity 与窗口判定共用同一份）：
+     * - 物理长宽比 ≥ [uiUltraWideMinAspect] 且逻辑短边 > 本值 → 按比例放大渲染密度，
+     *   把逻辑短边压回 540dp（2880×1080@160dpi → 等效 320dpi、1440×540dp，和电视一致）；
+     * - 其余设备（手机/平板/电视）维持原逻辑：短边 < 480dp 才缩小，≥480dp 不缩放。
+     */
+    const val uiDensityMaxShortSideDp: Float = 540f
+
+    /** 触发密度封顶的最小物理长宽比（只对超宽屏生效，避免误伤 16:10 平板与 16:9 电视）。 */
+    const val uiUltraWideMinAspect: Float = 2.2f
+
+    /**
+     * UI 渲染密度倍率（唯一口径，2026-12-28 扩为含超宽屏封顶）：
+     * - 普通形态：`min(smallestWidthDp / uiDensityBaseWidthDp, 1.0)`（短边不足 480dp 的手机缩小，
+     *   平板/电视不缩放）；
+     * - 超宽低密度屏：物理长宽比 ≥ [uiUltraWideMinAspect] 且逻辑短边 > [uiDensityMaxShortSideDp]，
+     *   返回 `smallestWidthDp / uiDensityMaxShortSideDp`（>1，放大密度，把逻辑短边压回封顶值）。
+     *
+     * @param smallestWidthDp 系统上报的逻辑短边（Configuration.smallestScreenWidthDp）
+     * @param widthPx/heightPx 整块屏幕的物理像素宽高（resources.displayMetrics，用长宽比判超宽屏，
+     *   不用 Configuration.screenWidthDp/screenHeightDp，避免被系统栏扣减后比例失真）
+     */
+    fun uiDensityScale(smallestWidthDp: Float, widthPx: Int, heightPx: Int): Float {
+        if (smallestWidthDp <= 0f) return 1f
+        val shortPx = minOf(widthPx, heightPx)
+        val longPx = maxOf(widthPx, heightPx)
+        val aspect = if (shortPx > 0) longPx.toFloat() / shortPx else 0f
+        if (aspect >= uiUltraWideMinAspect && smallestWidthDp > uiDensityMaxShortSideDp) {
+            return smallestWidthDp / uiDensityMaxShortSideDp
+        }
+        return (smallestWidthDp / uiDensityBaseWidthDp).coerceAtMost(1f)
+    }
 }
 
 // ============================================================

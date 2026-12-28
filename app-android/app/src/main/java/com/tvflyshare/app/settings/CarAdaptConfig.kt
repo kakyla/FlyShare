@@ -56,6 +56,6 @@ data class CarAdaptConfig(
     val shrinkBackground: Boolean = true,
     /** 是否隐藏首页 Logo、WiFi、时间、版本号，只留磁贴（默认关）。 */
     val hideHomeInfo: Boolean = false,
-    /** 首次自动识别提示是否已被用户处理过（点过"开启并调整"或"不用"）。 */
+    /** 首次运行提示是否已处理（点过"开启并调整"或"不用"；手动开关过车机适配也算）；为 true 后不再提示。 */
     val promptDismissed: Boolean = false
 )

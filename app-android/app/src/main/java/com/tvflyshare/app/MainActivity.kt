@@ -23,13 +23,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Surface
 import com.tvflyshare.app.uiconfig.components.LocalCarAdaptFullScreenBackground
 import com.tvflyshare.app.uiconfig.components.LocalCarAdaptOverlayBrush
 import com.tvflyshare.app.uiconfig.components.TvConfirmDialog
 import com.tvflyshare.app.uiconfig.components.GlobalToastHost
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -93,9 +92,12 @@ class MainActivity : ComponentActivity() {
             }
 
             TVTransferAssistantTheme(themeName = currentTheme) {
-                // 屏幕等比缩放
+                // 屏幕等比缩放（唯一公式见 TvTheme.uiDensityScale）
                 // 电视短边 600dp ≥ BASE_WIDTH_DP → scale=1.0，不缩放（零变化）。
                 // 手机短边约 480dp → scale≈1.0，基本不缩放（字体保持原始大小）。
+                // 超宽低密度车机（如 2880×1080 被按 160dpi 上报 → 逻辑短边 1080dp）：
+                // 按比例放大密度把逻辑短边压回 540dp（等效 320dpi、1440×540dp），
+                // 否则字号/图标仍是固定 dp 值，在超大逻辑画布上只占一点，磁贴被拉得巨大。
                 // 用 smallestScreenWidthDp（短边）：不管横屏竖屏都取最小值，
                 // 避免手机横屏时 screenWidthDp 变大导致不缩放的问题。
                 //
@@ -109,7 +111,12 @@ class MainActivity : ComponentActivity() {
                 // 电视无系统栏、且未启用 edge-to-edge，保持原样（零变化）。
                 val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
                 val applyTopInset = !isTv && isPortrait
-                val scale = (smallestWidthDp / TvTheme.uiDensityBaseWidthDp).coerceAtMost(1f)
+                val displayMetrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+                val scale = TvTheme.uiDensityScale(
+                    smallestWidthDp = smallestWidthDp,
+                    widthPx = displayMetrics.widthPixels,
+                    heightPx = displayMetrics.heightPixels
+                )
 
                 val original = LocalDensity.current
                 val scaledDensity = Density(
@@ -224,6 +231,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // 首次进入近似车机的超宽屏（横屏、大屏、长宽比 2.5~2.8）时问一句，不默默改界面。
+                // 只在第一次运行时提示：用户点"开启并调整"或"不用"都记为已处理（promptDismissed），
+                // 之后启动/旋转不再弹出；已开启或手动开关过的设备也不会弹。
                 // 以 configuration 为 key：本 Activity 声明了 configChanges，旋转不会重建，必须随配置变化重判。
                 LaunchedEffect(configuration) {
                     if (!showCarPrompt &&
@@ -256,10 +265,10 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 是否像"带系统悬浮栏的宽屏车机"：只看屏幕形态，不认车型。
-     * 同时满足：非电视、横屏、短边 ≥480dp、长宽比 2.5~2.8（坦克 400 老款为 8:3≈2.67）。
+     * 同时满足：非电视、横屏、系统密度下短边 ≥480dp、长宽比 2.5~2.8（坦克 400 老款为 8:3≈2.67）。
      * 不再用 Configuration.screenWidthDp/screenHeightDp：它们扣掉了系统栏，
      * 有栏的设备会把 8:3 算成 2.9+ 而漏判；这里取整块屏幕的物理宽高。
-     * 命中后也只弹确认卡，用户点"不用"即永久不再提示。
+     * 命中后只弹一次确认卡，用户点"不用"即永久不再提示。
      */
     private fun isLikelyCarWideScreen(configuration: Configuration, isTv: Boolean): Boolean {
         if (isTv) return false

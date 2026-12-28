@@ -1,7 +1,7 @@
 {
-  "versionCode": 20624,
-  "versionName": "2.6.24",
-  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.24/FlyShare-2.6.24.apk",
-  "apkSha256": "ca92907c7142a970edb38dc11e8fd8e3d3a61949cda7d3883fb626374dbd2c2f",
-  "updateLog": "新增车机显示适配（边缘防遮挡）：可按 0.1% 微调四边留白，并可隐藏首页信息、让背景跟着一起收，避免被车机状态栏或侧边栏挡住。"
+  "versionCode": 20625,
+  "versionName": "2.6.25",
+  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.25/FlyShare-2.6.25.apk",
+  "apkSha256": "0a032f2b821db1a32998b78b8bbd75e910ce7cfba32b3df39fd2bbb146c74cb8",
+  "updateLog": "适配超宽低密度车机屏：补偿显示密度并支持四边留白微调，避免内容被车机边缘挡住。"
 }

@@ -29,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalConfiguration
+import com.tvflyshare.app.uiconfig.global.rememberWindowHeightDp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,8 +78,10 @@ fun TvAlertDialog(
             // 弹窗宽度：常态仍固定 dialogWidthLg（480dp），电视/平板上为居中定宽小窗；
             // 车机留白拉大时按主内容区宽高收窄，避免溢出到侧栏。
             val dialogContentSize = LocalDialogContentSize.current
-            val maxDialogHeight = dialogContentSize?.height
-                ?: with(LocalConfiguration.current) { screenHeightDp.dp }
+            // 无条件取屏高兜底值：Composable 不能放在 ?: 的条件分支里；
+            // 当前 CarAdaptDialogFrame 必提供 dialogContentSize，此值仅作未来移除包装时的防御。
+            val fallbackHeightDp = rememberWindowHeightDp()
+            val maxDialogHeight = dialogContentSize?.height ?: fallbackHeightDp.dp
             val dialogWidth = if (dialogContentSize != null) {
                 TvTheme.dimens.dialogWidthLg.coerceAtMost(dialogContentSize.width)
             } else {
