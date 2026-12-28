@@ -29,10 +29,12 @@ object QrCodeGenerator {
     fun generate(
         content: String,
         size: Int = 600,
+        /** 二维码四周静区宽度（模块数）。默认 1 保持旧调用零变化；屏摄用的"显示信息"页传 4。 */
+        margin: Int = 1,
     ): Bitmap? {
         val hints = mapOf(
             EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
-            EncodeHintType.MARGIN to 1,
+            EncodeHintType.MARGIN to margin,
             EncodeHintType.CHARACTER_SET to "UTF-8",
         )
 

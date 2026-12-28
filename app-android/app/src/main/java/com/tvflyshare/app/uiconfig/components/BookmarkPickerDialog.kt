@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tvflyshare.app.R
+import com.tvflyshare.app.uiconfig.global.LocalAdaptiveContentSize
 import com.tvflyshare.app.uiconfig.global.TvTheme
 
 /**
@@ -39,8 +40,13 @@ fun BookmarkPickerDialog(
     onPick: (path: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // 列表区最多占 45% 屏高，超出由 LazyColumn 滚动，避免长收藏撑破弹窗
-    val listMaxHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.45f).dp }
+    // 列表区最多占 45% 屏高（车机适配开启时按主内容区高度算），超出由 LazyColumn 滚动，避免长收藏撑破弹窗
+    val adaptiveHeight = LocalAdaptiveContentSize.current?.heightDp
+    val listMaxHeight = if (adaptiveHeight != null) {
+        (adaptiveHeight * 0.45f).dp
+    } else {
+        with(LocalConfiguration.current) { (screenHeightDp * 0.45f).dp }
+    }
 
     TvAlertDialog(
         title = stringResource(id = R.string.file_manager_bookmark_view),

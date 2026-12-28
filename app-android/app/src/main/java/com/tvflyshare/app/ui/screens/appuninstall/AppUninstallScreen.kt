@@ -208,7 +208,7 @@ fun AppUninstallScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = TvTheme.dimens.spacing2Xl, vertical = TvTheme.dimens.spacingMd),
-                            verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.spacingMd),
+                            verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.listItemSpacing),
                             horizontalArrangement = Arrangement.spacedBy(TvTheme.dimens.spacingSm),
                         ) {
                             items(apps, key = { it.packageName }) { app ->
@@ -227,7 +227,7 @@ fun AppUninstallScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = TvTheme.dimens.spacingXl, vertical = TvTheme.dimens.spacingMd),
-                            verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.spacingMd),
+                            verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.listItemSpacing),
                         ) {
                             items(apps, key = { it.packageName }) { app ->
                                 AppItemRow(

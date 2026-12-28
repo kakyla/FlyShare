@@ -93,6 +93,9 @@ data class TvDimens(
     // ── 组件语义尺寸 ──
     // 按"这是什么部件"命名，禁止在调用处用 spacing/icon 系列做加减乘除凑近似值：
     // 算术表达式既读不出真实像素，也让全局调参失去单一改动点。
+    // 列表/设置卡片之间的统一间距：与首页磁贴间距同值（8dp），
+    // 设置、车机显示适配、关于页链接、卸载列表等列表卡片统一取这一处，改这里全局跟着变。
+    val listItemSpacing: Dp,
     val cardHeightSm: Dp,
     val gridTileHeight: Dp,
     val moreGridTileHeight: Dp,
@@ -176,6 +179,15 @@ object TvTheme {
      */
     val windowBreakpointCompactDp: Int = 600
     val windowBreakpointExpandedDp: Int = 840
+
+    /**
+     * 车机校准页「四边留白调整区」排两列所需的最小内容宽度（dp），2026-12-28 补登。
+     *
+     * 一组 AdjustCell 固定宽约 384dp（方向文字 + − 百分比 + 与间距），
+     * 两列并排需 ≥ 768dp；取 720dp 留出紧凑排布余量，同时确保窄屏大留白下
+     * 不会把 −/+ 控件挤出内容区。判断的是主内容区宽度而非整屏宽度。
+     */
+    val carAdaptTwoColumnMinWidthDp: Int = 720
 
     /**
      * 首页宽屏网格各列的「内容最小宽度」（dp），2026-10-29 补登。
@@ -328,6 +340,7 @@ val defaultTvDimens = TvDimens(
     fontCol4Title = 18.sp,
     fontCol4Desc = 14.sp,
     lineHeightBody = 24.sp,
+    listItemSpacing = 8.dp,
     cardHeightSm = 80.dp,
     gridTileHeight = 140.dp,
     moreGridTileHeight = 160.dp,

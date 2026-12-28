@@ -59,11 +59,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tvflyshare.app.TVTransferApp
+import com.tvflyshare.app.caradapt.carAdaptHomePadding
 import com.tvflyshare.app.network.NetworkType
 import androidx.compose.ui.res.stringResource
 import com.tvflyshare.app.R
@@ -134,28 +138,29 @@ fun HomeScreen(
     // 横竖屏自适应：TV/宽屏（横屏手机、横屏平板）走 4 列网格；竖屏（手机、平板、车机）走双列。
     // 依据窗口宽度档位而非屏幕方向：旋转/分屏时窗口宽度类自然变化，布局随之切换。
     val windowInfo = rememberWindowAdaptiveInfo()
+    // 车机显示适配：隐藏首页信息后，只留磁贴，磁贴四边正好落在 carAdaptHomePadding() 上；
+    // 版本号隐藏不影响升级与拍照反馈页。
+    // 与「关闭边缘防遮挡」联动：总开关关掉后即使子开关还存着 true 也不再隐藏，
+    // 否则关掉总开关首页顶部信息回不来。
+    val repository = remember { (context.applicationContext as TVTransferApp).settingsRepository }
+    val carAdapt by repository.carAdaptFlow.collectAsStateWithLifecycle()
+    val hideHomeInfo = carAdapt.enabled && carAdapt.hideHomeInfo
 
     TVBackground {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(
-                        // 竖屏（手机/车机/平板）收窄边距：横屏 64dp 是 TV 规格，
-                        // 搬到 480dp 等效宽的竖屏手机上左右各空出 27% 屏宽，过于空旷
-                        horizontal = if (windowInfo.isWideLayout) TvTheme.dimens.spacing3Xl else TvTheme.dimens.spacingXl
-                    )
-                    .padding(
-                        top = if (windowInfo.isWideLayout) TvTheme.dimens.spacing2Xl else TvTheme.dimens.spacingXl,
-                        bottom = if (windowInfo.isWideLayout) TvTheme.dimens.spacing2Xl else TvTheme.dimens.spacingXl
-                    )
+                    .padding(carAdaptHomePadding())
             ) {
-                // ── 顶部栏 ──
-                HomeHeader(
-                    timeText = uiState.timeText,
-                )
+                if (!hideHomeInfo) {
+                    // ── 顶部栏 ──
+                    HomeHeader(
+                        timeText = uiState.timeText,
+                    )
 
-                Spacer(modifier = Modifier.height(TvTheme.dimens.spacingLg))
+                    Spacer(modifier = Modifier.height(TvTheme.dimens.spacingLg))
+                }
 
                 // ── 磁贴区：宽屏 4 列 / 竖屏双列 ──
                 if (windowInfo.isWideLayout) {
@@ -166,24 +171,29 @@ fun HomeScreen(
                     )
                 } else {
                     // 竖屏下右下角有版本号（绝对定位、贴屏幕底边），给磁贴区底部预留其高度+间距，
-                    // 让最底行（视频/更多）上移、磁贴按比例变矮，避免与版本号重叠。电视/横屏不受影响。
+                    // 让最底行（视频/更多）上移、磁贴按比例变矮，避免与版本号重叠。
+                    // 隐藏首页信息后版本号不再显示，磁贴直接占满到内容区底边。
                     HomePortraitGrid(
                         uiState = uiState,
                         onNavigate = onNavigate,
-                        modifier = Modifier.weight(1f).padding(bottom = TvTheme.dimens.spacingXl),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (hideHomeInfo) Modifier else Modifier.padding(bottom = TvTheme.dimens.spacingXl)),
                     )
                 }
             }
 
             // 版本号 — 右下角
-            Text(
-                text = uiState.version,
-                color = TvTheme.colors.textSecondary,
-                fontSize = TvTheme.dimens.fontSmall,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = TvTheme.dimens.spacingMd, bottom = TvTheme.dimens.spacingMd)
-            )
+            if (!hideHomeInfo) {
+                Text(
+                    text = uiState.version,
+                    color = TvTheme.colors.textSecondary,
+                    fontSize = TvTheme.dimens.fontSmall,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = TvTheme.dimens.spacingMd, bottom = TvTheme.dimens.spacingMd)
+                )
+            }
         }
     }
 }
@@ -206,6 +216,31 @@ fun HomeScreen(
 // GridCells.Adaptive 的共同思路在「固定 4 组、各组内容规格不同」场景下的等价实现。
 // ============================================================
 
+/** 宽屏 4 列的实际宽度（dp），由四列内容最小宽度与设计稿权重共同决定。 */
+@Composable
+internal fun homeWideColumnWidths(maxWidth: Dp): FloatArray {
+    val weights = floatArrayOf(316f, 416f, 466f, 400f)
+    val needs = floatArrayOf(
+        TvTheme.homeGridColumn1MinWidthDp.toFloat(),
+        TvTheme.homeGridColumn2MinWidthDp.toFloat(),
+        TvTheme.homeGridColumn3MinWidthDp.toFloat(),
+        TvTheme.homeGridColumn4MinWidthDp.toFloat()
+    )
+    val totalGap = TvTheme.dimens.spacingSm * (weights.size - 1)
+    val available = (maxWidth.value - totalGap.value).coerceAtLeast(0f)
+    val weightSum = weights.sum()
+    val needSum = needs.sum()
+    val byWeight = FloatArray(weights.size) { available * weights[it] / weightSum }
+    return when {
+        byWeight.indices.all { byWeight[it] >= needs[it] } -> byWeight
+        available >= needSum -> {
+            val surplus = available - needSum
+            FloatArray(weights.size) { needs[it] + surplus * weights[it] / weightSum }
+        }
+        else -> FloatArray(weights.size) { available * needs[it] / needSum }
+    }
+}
+
 @Composable
 private fun HomeWideGrid(
     uiState: HomeUiState,
@@ -213,44 +248,7 @@ private fun HomeWideGrid(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        // 4 列的设计稿权重（宽设备下严格按此比例，保证外观与设计一致）
-        val weights = floatArrayOf(316f, 416f, 466f, 400f)
-
-        // 各列「内容所需的最小宽度」——由磁贴里放了什么算出（计算依据见 TvTheme 登记处），
-        // 与任何具体设备分辨率都无关，是本套适配的唯一驱动参数。
-        val needs = floatArrayOf(
-            TvTheme.homeGridColumn1MinWidthDp.toFloat(),
-            TvTheme.homeGridColumn2MinWidthDp.toFloat(),
-            TvTheme.homeGridColumn3MinWidthDp.toFloat(),
-            TvTheme.homeGridColumn4MinWidthDp.toFloat()
-        )
-
-        val totalGap = TvTheme.dimens.spacingSm * (weights.size - 1)
-        // 全程用 Float 运算，最后统一转 Dp（maxWidth 为 Dp，需先取 .value）。
-        // coerceAtLeast(0f)：极端情况下（如多窗口被拖到极窄、maxWidth 还不到列间距总和）
-        // available 会算成负值，直接交给 Modifier.width(负dp) 会抛异常崩溃；
-        // 兜到 0 后四列均为 0 宽，由各磁贴自身的 Ellipsis 收尾，不会崩。
-        val available = (maxWidth.value - totalGap.value).coerceAtLeast(0f)
-        val weightSum = weights.sum()
-        val needSum = needs.sum()
-
-        // 先按设计稿权重分配一份，用来判断「宽度够不够」
-        val byWeight = FloatArray(weights.size) { available * weights[it] / weightSum }
-
-        val colWidths = if (byWeight.indices.all { byWeight[it] >= needs[it] }) {
-            // ① 足够宽：直接沿用设计稿权重比例 —— TV / 平板横屏外观零变化
-            byWeight
-        } else if (available >= needSum) {
-            // ② 略窄：先给每列各自「放得下内容」的宽度，剩下的再按权重比例分。
-            //    结果是四列都能完整显示自己的内容，同时仍保持设计稿的相对比例。
-            val surplus = available - needSum
-            FloatArray(weights.size) { needs[it] + surplus * weights[it] / weightSum }
-        } else {
-            // ③ 极窄：按各列内容需求等比压缩。
-            //    早先只保住最窄的第 1 列、其余列被挤到几乎不可显示（第 2 列曾缺 61dp）；
-            //    等比压缩把缺口均匀分摊，避免出现某一列文字几乎全被截掉的极端。
-            FloatArray(weights.size) { available * needs[it] / needSum }
-        }
+        val colWidths = homeWideColumnWidths(maxWidth)
 
         Row(
             modifier = Modifier.fillMaxWidth(),

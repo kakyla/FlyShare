@@ -13,6 +13,7 @@ import com.tvflyshare.app.ui.screens.more.MoreScreen
 import com.tvflyshare.app.ui.screens.network.NetworkScreen
 import com.tvflyshare.app.ui.screens.preview.MediaPreviewScreen
 import com.tvflyshare.app.ui.screens.settings.SettingsScreen
+import com.tvflyshare.app.ui.screens.caradapt.CarAdaptScreen
 import com.tvflyshare.app.ui.screens.transfer.TransferScreen
 import com.tvflyshare.app.ui.screens.update.UpdateScreen
 import com.tvflyshare.app.ui.screens.splash.PermissionGuideScreen
@@ -45,6 +46,7 @@ sealed class Screen(val route: String) {
     data object AppUninstall : Screen("app_uninstall")
     data object Network : Screen("network")
     data object Settings : Screen("settings")
+    data object CarAdapt : Screen("car_adapt")
     data object About : Screen("about")
     data object Agreement : Screen("agreement")
     data object Privacy : Screen("privacy")
@@ -159,6 +161,16 @@ fun TVTransferNavHost() {
                 },
                 onNavigateToAbout = {
                     navController.navigate(Screen.About.route)
+                },
+                onNavigateToCarAdapt = {
+                    navController.navigate(Screen.CarAdapt.route)
+                }
+            )
+        }
+        composable(Screen.CarAdapt.route) {
+            CarAdaptScreen(
+                onBack = {
+                    if (navController.previousBackStackEntry != null) navController.popBackStack()
                 }
             )
         }

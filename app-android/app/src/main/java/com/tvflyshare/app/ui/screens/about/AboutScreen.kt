@@ -223,7 +223,7 @@ private fun AboutLinksSection(
     var showWebsiteQr by remember { mutableStateOf(false) }
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.spacingMd)
+        verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.listItemSpacing)
     ) {
         AboutLinkItem(
             title = stringResource(id = R.string.about_official_website),

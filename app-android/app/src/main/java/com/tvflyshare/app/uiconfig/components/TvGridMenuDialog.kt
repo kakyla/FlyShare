@@ -73,6 +73,10 @@ fun TvGridMenuDialog(
             window?.applyTvDialogBlurEffect()
         }
 
+        CarAdaptDialogFrame(
+            contentAlignment = Alignment.Center,
+            onOutsideClick = onDismissRequest
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -142,6 +146,7 @@ fun TvGridMenuDialog(
                     }
                 }
             }
+        }
     }
 }
 

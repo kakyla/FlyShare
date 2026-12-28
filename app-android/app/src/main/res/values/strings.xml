@@ -62,11 +62,11 @@
     <string name="orientation_landscape">横屏</string>
     <string name="orientation_portrait">竖屏</string>
     <string name="settings_notification">切到后台继续传</string>
-    <string name="settings_notification_desc">打开后，切到别的 App 时网页服务会继续运行；安卓会要求显示一条通知，这条通知关不掉。留在应用内时没有任何通知。</string>
     <string name="settings_notification_perm_title">无法开启后台传输</string>
     <string name="settings_notification_perm_desc">未授予通知权限，后台传输期间无法显示那条必需的通知。请到系统设置开启本应用通知，再回来打开开关。</string>
     <string name="settings_notification_perm_go">去系统设置</string>
     <string name="settings_auto_fix_apk_suffix">自动修正安装包后缀</string>
+    <string name="settings_auto_fix_apk_suffix_desc">自动还原经微信、QQ 传输后被改为 .apk.1 / .apk1 的安装包，恢复标准 .apk 后缀。</string>
     <string name="settings_save_path">文件保存路径</string>
     <string name="settings_save_path_invalid">路径不可用或无法写入（不能是 Android 系统目录，需所有文件权限）。</string>
     <string name="settings_save_path_default_display">默认（TVfile）</string>
@@ -79,6 +79,30 @@
     <string name="theme_blue">经典蓝</string>
     <string name="settings_smb_workgroup_title">设置 SMB 工作组</string>
     <string name="settings_smb_workgroup_desc">工作组名称（默认 WORKGROUP）。</string>
+
+    <!-- 车机显示适配（边缘防遮挡） -->
+    <string name="car_adapt_entry_title">车机显示适配（边缘防遮挡）</string>
+    <string name="car_adapt_entry_on">已开启</string>
+    <string name="car_adapt_entry_off">关闭</string>
+    <string name="car_adapt_title">车机显示适配</string>
+    <string name="car_adapt_switch_title">开启边缘防遮挡</string>
+    <string name="car_adapt_switch_desc_off">屏幕边缘被车机状态栏、侧边栏挡住时打开，再按实际微调。</string>
+    <string name="car_adapt_switch_desc_on">已开启</string>
+    <string name="car_adapt_bg_shrink_title">背景跟着一起收</string>
+    <string name="car_adapt_bg_shrink_desc">开启后背景只铺到内容区，四周留白露出车机自己的底色；关掉则背景铺满整屏，只把内容缩进来。</string>
+    <string name="car_adapt_hide_home_info_title">隐藏首页信息</string>
+    <string name="car_adapt_hide_home_info_desc">隐藏首页顶部的应用名、网络图标和时间，以及右下角的版本号，只留功能磁贴。</string>
+    <string name="car_adapt_side_top">上边留白</string>
+    <string name="car_adapt_side_left">左边留白</string>
+    <string name="car_adapt_side_right">右边留白</string>
+    <string name="car_adapt_side_bottom">下边留白</string>
+    <string name="car_adapt_btn_minus">−</string>
+    <string name="car_adapt_btn_plus">+</string>
+    <string name="car_adapt_reset">恢复默认</string>
+    <string name="car_adapt_prompt_title">检测到车机宽屏</string>
+    <string name="car_adapt_prompt_message">屏幕很宽，车机自带的顶部栏或侧边栏可能挡住界面。要不要开启边缘防遮挡？开启后可在设置里微调留白。</string>
+    <string name="car_adapt_prompt_confirm">开启并调整</string>
+    <string name="car_adapt_prompt_cancel">不用</string>
 
     <!-- PermissionGuideScreen -->
     <string name="permission_welcome">欢迎使用 %1$s</string>

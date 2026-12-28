@@ -25,6 +25,17 @@ class SettingsRepository(context: Context) {
         // 文件列表排序偏好：四种浏览来源共用一份（本地/SMB/FTP/互传），存枚举名；
         // 2026-11-30 用户反馈"排序选完下次进入又回到按名称"，此前 sortMode 仅存内存从未落盘。
         private const val KEY_FILE_SORT_MODE = "file_sort_mode"
+        // ── 车机显示适配（边缘防遮挡）──────────────────────────────
+        // 按设备保存在本机 SharedPreferences（应用数据本身随设备/用户隔离），
+        // 记录百分比而非像素，分辨率或方向变化时按新尺寸重新换算。
+        private const val KEY_CAR_ADAPT_ENABLED = "car_adapt_enabled"
+        private const val KEY_CAR_ADAPT_LEFT = "car_adapt_left"
+        private const val KEY_CAR_ADAPT_TOP = "car_adapt_top"
+        private const val KEY_CAR_ADAPT_RIGHT = "car_adapt_right"
+        private const val KEY_CAR_ADAPT_BOTTOM = "car_adapt_bottom"
+        private const val KEY_CAR_ADAPT_SHRINK_BG = "car_adapt_shrink_bg"
+        private const val KEY_CAR_ADAPT_HIDE_HOME_INFO = "car_adapt_hide_home_info"
+        private const val KEY_CAR_ADAPT_PROMPT_DISMISSED = "car_adapt_prompt_dismissed"
         const val DEFAULT_SAVE_PATH = ""
         /**
          * 不依赖 App 实例，直接按 context 读保存路径设置。
@@ -65,6 +76,109 @@ class SettingsRepository(context: Context) {
     fun setScreenOrientation(value: String) {
         prefs.edit().putString(KEY_SCREEN_ORIENTATION, value).apply()
         _screenOrientationFlow.value = value
+    }
+
+    // ── 车机显示适配（边缘防遮挡）────────────────────────────────
+
+    private val _carAdaptFlow = MutableStateFlow(readCarAdapt())
+    val carAdaptFlow: StateFlow<CarAdaptConfig> = _carAdaptFlow.asStateFlow()
+
+    private fun clampCarAdapt(config: CarAdaptConfig): CarAdaptConfig {
+        return config.copy(
+            leftPercent = CarAdaptPresets.snap(config.leftPercent),
+            topPercent = CarAdaptPresets.snap(config.topPercent),
+            rightPercent = CarAdaptPresets.snap(config.rightPercent),
+            bottomPercent = CarAdaptPresets.snap(config.bottomPercent)
+        )
+    }
+
+    /** 兼容早期整数百分比（Int）与现在的浮点百分比（Float），避免读取时 ClassCastException。 */
+    private fun readPercent(key: String): Float {
+        val raw = prefs.all[key] ?: return 0f
+        val value = when (raw) {
+            is Float -> raw
+            is Int -> raw.toFloat()
+            is Long -> raw.toFloat()
+            else -> return 0f
+        }
+        return CarAdaptPresets.snap(value)
+    }
+
+    private fun readCarAdapt(): CarAdaptConfig {
+        return CarAdaptConfig(
+            enabled = prefs.getBoolean(KEY_CAR_ADAPT_ENABLED, false),
+            leftPercent = readPercent(KEY_CAR_ADAPT_LEFT),
+            topPercent = readPercent(KEY_CAR_ADAPT_TOP),
+            rightPercent = readPercent(KEY_CAR_ADAPT_RIGHT),
+            bottomPercent = readPercent(KEY_CAR_ADAPT_BOTTOM),
+            shrinkBackground = prefs.getBoolean(KEY_CAR_ADAPT_SHRINK_BG, true),
+            hideHomeInfo = prefs.getBoolean(KEY_CAR_ADAPT_HIDE_HOME_INFO, false),
+            promptDismissed = prefs.getBoolean(KEY_CAR_ADAPT_PROMPT_DISMISSED, false)
+        )
+    }
+
+    /** 写入并落盘（开关、加减按钮都走这里）。 */
+    private fun writeCarAdapt(config: CarAdaptConfig) {
+        val safe = clampCarAdapt(config)
+        prefs.edit()
+            .putBoolean(KEY_CAR_ADAPT_ENABLED, safe.enabled)
+            .putFloat(KEY_CAR_ADAPT_LEFT, safe.leftPercent)
+            .putFloat(KEY_CAR_ADAPT_TOP, safe.topPercent)
+            .putFloat(KEY_CAR_ADAPT_RIGHT, safe.rightPercent)
+            .putFloat(KEY_CAR_ADAPT_BOTTOM, safe.bottomPercent)
+            .putBoolean(KEY_CAR_ADAPT_SHRINK_BG, safe.shrinkBackground)
+            .putBoolean(KEY_CAR_ADAPT_HIDE_HOME_INFO, safe.hideHomeInfo)
+            .putBoolean(KEY_CAR_ADAPT_PROMPT_DISMISSED, safe.promptDismissed)
+            .apply()
+        _carAdaptFlow.value = safe
+    }
+
+    fun getCarAdapt(): CarAdaptConfig = readCarAdapt()
+
+    /** 开关切换：默认四边全 0，打开只启用校准，不自动改数值；关闭只停用，不清掉已调好的数值。
+     *  打开总开关时「背景跟着一起收」随之默认开启（用户之后仍可单独关掉）。 */
+    fun setCarAdaptEnabled(enabled: Boolean) {
+        val current = _carAdaptFlow.value
+        writeCarAdapt(
+            if (enabled) current.copy(enabled = true, shrinkBackground = true)
+            else current.copy(enabled = false)
+        )
+    }
+
+    /** 四边调整（加减按钮）。 */
+    fun updateCarAdaptInsets(
+        leftPercent: Float,
+        topPercent: Float,
+        rightPercent: Float,
+        bottomPercent: Float
+    ) {
+        writeCarAdapt(
+            _carAdaptFlow.value.copy(
+                leftPercent = leftPercent,
+                topPercent = topPercent,
+                rightPercent = rightPercent,
+                bottomPercent = bottomPercent
+            )
+        )
+    }
+
+    /** 恢复默认：四边归零，保留开关状态。 */
+    fun resetCarAdaptInsets() {
+        updateCarAdaptInsets(0f, 0f, 0f, 0f)
+    }
+
+    /** 背景是否跟着留白一起往里收（默认开）。 */
+    fun setCarAdaptShrinkBackground(enabled: Boolean) {
+        writeCarAdapt(_carAdaptFlow.value.copy(shrinkBackground = enabled))
+    }
+
+    /** 是否隐藏首页 Logo/WiFi/时间/版本号，只留磁贴（默认关）。 */
+    fun setCarAdaptHideHomeInfo(enabled: Boolean) {
+        writeCarAdapt(_carAdaptFlow.value.copy(hideHomeInfo = enabled))
+    }
+
+    fun setCarAdaptPromptDismissed(dismissed: Boolean) {
+        writeCarAdapt(_carAdaptFlow.value.copy(promptDismissed = dismissed))
     }
 
     /**

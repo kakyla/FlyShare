@@ -76,9 +76,12 @@ import com.tvflyshare.app.uiconfig.global.*
 fun SettingsScreen(
     onBack: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onNavigateToCarAdapt: () -> Unit,
     viewModel: SettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.tvflyshare.app.TVTransferApp
+    val carAdapt by app.settingsRepository.carAdaptFlow.collectAsStateWithLifecycle()
     var showWorkgroupDialog by remember { mutableStateOf(false) }
     var showNotifPermHint by remember { mutableStateOf(false) }
     var showSavePathDialog by remember { mutableStateOf(false) }
@@ -116,11 +119,13 @@ fun SettingsScreen(
             title = stringResource(id = R.string.settings_title),
             showBack = true,
             onBack = onBack,
+            // 与安装包页一致：标题栏下只留 16dp 间距，不再多出一大块空白
+            bodyTopPadding = TvTheme.dimens.spacingMd,
         ) { windowInfo ->
             val compact = windowInfo.widthClass == WindowWidthClass.COMPACT
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.spacingMd)
+                verticalArrangement = Arrangement.spacedBy(TvTheme.dimens.listItemSpacing)
             ) {
                         SettingItem(
                             title = stringResource(id = R.string.settings_smb_workgroup),
@@ -131,7 +136,6 @@ fun SettingsScreen(
 
                         SettingToggleItem(
                             title = stringResource(id = R.string.settings_notification),
-                            desc = stringResource(id = R.string.settings_notification_desc),
                             checked = uiState.notificationEnabled,
                             compact = compact,
                             onCheckedChange = { checked ->
@@ -149,6 +153,7 @@ fun SettingsScreen(
                         
                         SettingToggleItem(
                             title = stringResource(id = R.string.settings_auto_fix_apk_suffix),
+                            desc = stringResource(id = R.string.settings_auto_fix_apk_suffix_desc),
                             checked = uiState.autoFixApkSuffix,
                             compact = compact,
                             onCheckedChange = { checked ->
@@ -205,6 +210,19 @@ fun SettingsScreen(
                                 onClick = { showOrientationDialog = true }
                             )
                         }
+
+                        SettingItem(
+                            title = stringResource(id = R.string.car_adapt_entry_title),
+                            value = stringResource(
+                                id = if (carAdapt.enabled) {
+                                    R.string.car_adapt_entry_on
+                                } else {
+                                    R.string.car_adapt_entry_off
+                                }
+                            ),
+                            compact = compact,
+                            onClick = onNavigateToCarAdapt
+                        )
 
                         SettingItem(
                             title = stringResource(id = R.string.settings_about),
@@ -323,7 +341,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingItem(
+internal fun SettingItem(
     title: String,
     value: String,
     onClick: () -> Unit,
@@ -413,7 +431,7 @@ private fun SettingItem(
 }
 
 @Composable
-private fun SettingToggleItem(
+internal fun SettingToggleItem(
     title: String,
     desc: String? = null,
     checked: Boolean,
@@ -457,11 +475,11 @@ private fun SettingToggleItem(
                 TvSwitch(checked = checked)
             }
             desc?.let {
-                Spacer(modifier = Modifier.height(TvTheme.dimens.spacingSm))
+                Spacer(modifier = Modifier.height(TvTheme.dimens.spacingXs))
                 Text(
                     text = it,
                     color = TvTheme.colors.textSecondary,
-                    fontSize = TvTheme.dimens.fontCaption
+                    fontSize = TvTheme.dimens.fontSmall
                 )
             }
         } else {
@@ -485,7 +503,7 @@ private fun SettingToggleItem(
                         Text(
                             text = it,
                             color = TvTheme.colors.textSecondary,
-                            fontSize = TvTheme.dimens.fontCaption
+                            fontSize = TvTheme.dimens.fontSmall
                         )
                     }
                 }

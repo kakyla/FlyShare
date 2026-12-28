@@ -2,8 +2,21 @@ package com.tvflyshare.app.uiconfig.global
 
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+
+/**
+ * 车机显示适配后主内容区的实际可用尺寸（dp）。
+ *
+ * MainActivity 按四边百分比内缩内容区后，通过 [LocalAdaptiveContentSize] 把内缩后的
+ * 实际宽高提供给页面：界面自适应分档必须看「内容区实际有多大」，
+ * 否则留白调大后页面仍按整屏宽度挑四列网格/两栏布局，内容会被挤坏。
+ * 未开启车机显示适配时为 null，沿用原来的窗口尺寸换算。
+ */
+data class AdaptiveContentSize(val widthDp: Float, val heightDp: Float)
+
+val LocalAdaptiveContentSize = compositionLocalOf<AdaptiveContentSize?> { null }
 
 /**
  * 窗口宽度档位（Material 3 官方 adaptive breakpoints）。
@@ -117,8 +130,11 @@ fun rememberWindowAdaptiveInfo(): WindowAdaptiveInfo {
     //   取它既能拦住除零，又不会影响任何真实形态的判定结论。
     val densityScale = (configuration.smallestScreenWidthDp.toFloat() /
         TvTheme.uiDensityBaseWidthDp).coerceIn(0.25f, 1f)
-    val widthDp: Float = configuration.screenWidthDp / densityScale
-    val heightDp: Float = configuration.screenHeightDp / densityScale
+    // 车机显示适配开启时，按主内容区实际宽高判档（见 LocalAdaptiveContentSize）；
+    // 关闭时沿用整屏宽度。
+    val contentSize = LocalAdaptiveContentSize.current
+    val widthDp: Float = contentSize?.widthDp ?: (configuration.screenWidthDp / densityScale)
+    val heightDp: Float = contentSize?.heightDp ?: (configuration.screenHeightDp / densityScale)
     val isTv = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
         Configuration.UI_MODE_TYPE_TELEVISION
 
