@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import com.tvflyshare.app.R
 import com.tvflyshare.app.settings.SettingsRepository
 import com.tvflyshare.app.uiconfig.components.BookmarkPickerDialog
+import com.tvflyshare.app.uiconfig.components.CarAdaptDialogFrame
+import com.tvflyshare.app.uiconfig.components.rememberCarAdaptConfig
 import com.tvflyshare.app.smb.SmbBrowser
 import com.tvflyshare.app.smb.SmbFileEntry
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -110,15 +112,20 @@ fun SmbDirPickerDialog(
 
     // 用 Dialog 创建独立 Window，隔离 TV 遥控器焦点，避免方向键穿透到背景目录列表
     // 之前用 Box + 半透明背景直接铺在 Compose 树里，焦点会穿透，上下键操作的是背景目录
+    // 车机显示适配开启时按整屏坐标系留白（Dialog 独立窗口不经过 MainActivity 的内容区 padding），
+    // 关闭时保持原来的系统窗口行为不变。
+    val carAdapt = rememberCarAdaptConfig()
     Dialog(
         onDismissRequest = { onCancel() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = !carAdapt.enabled,
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
         ),
     ) {
-        TVBackground {
+        CarAdaptDialogFrame {
+            TVBackground(opaqueOverlay = true) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // TopBar
                 Row(
@@ -297,6 +304,7 @@ fun SmbDirPickerDialog(
                     }
                 }
             }
+        }
         }
     }
 

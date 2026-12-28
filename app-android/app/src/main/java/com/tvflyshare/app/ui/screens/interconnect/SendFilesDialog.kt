@@ -41,9 +41,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tvflyshare.app.R
 import com.tvflyshare.app.ui.viewmodel.RemoteBrowseViewModel
+import com.tvflyshare.app.uiconfig.components.CarAdaptDialogFrame
 import com.tvflyshare.app.uiconfig.components.GlobalToastManager
 import com.tvflyshare.app.uiconfig.components.TVBackground
 import com.tvflyshare.app.uiconfig.components.TvCheckbox
+import com.tvflyshare.app.uiconfig.components.rememberCarAdaptConfig
 import com.tvflyshare.app.uiconfig.components.tvFocusStyle
 import com.tvflyshare.app.uiconfig.global.TvTheme
 import com.tvflyshare.app.uiconfig.global.rememberWindowAdaptiveInfo
@@ -111,15 +113,20 @@ fun SendFilesDialog(
     // 原先 Box overlay 直接铺在 Compose 树里：方向键穿透操作背景的远端文件列表，
     // 系统返回键也不关对话框而是执行背景页的返回导航。dismissOnBackPress 一并修复返回键。
     // 发送中不允许返回键/点击外部关闭（此时 onDismiss 会遗弃进行中的发送，取消请用「取消发送」）。
+    // 车机显示适配开启时按整屏坐标系留白（Dialog 独立窗口不经过 MainActivity 的内容区 padding），
+    // 关闭时保持原来的系统窗口行为不变。
+    val carAdapt = rememberCarAdaptConfig()
     Dialog(
         onDismissRequest = { if (!isSending) onDismiss() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = !carAdapt.enabled,
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
         ),
     ) {
-        TVBackground {
+        CarAdaptDialogFrame {
+            TVBackground(opaqueOverlay = true) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -394,6 +401,7 @@ fun SendFilesDialog(
             }
         }
             }
+        }
         }
     }
 }

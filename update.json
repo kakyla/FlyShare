@@ -1,7 +1,7 @@
 {
-  "versionCode": 20623,
-  "versionName": "2.6.23",
-  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.23/FlyShare-2.6.23.apk",
-  "apkSha256": "d8e981089533fdb6fb0cb0e278a0c2f7b08c408249888fba2ba291b3282171c1",
-  "updateLog": "优化了文件扫描、列表加载、缩略图与传输性能，并修复下拉刷新图标不消失的问题。"
+  "versionCode": 20624,
+  "versionName": "2.6.24",
+  "apkUrl": "https://gitee.com/kakyla/FlyShare/releases/download/v2.6.24/FlyShare-2.6.24.apk",
+  "apkSha256": "ca92907c7142a970edb38dc11e8fd8e3d3a61949cda7d3883fb626374dbd2c2f",
+  "updateLog": "新增车机显示适配（边缘防遮挡）：可按 0.1% 微调四边留白，并可隐藏首页信息、让背景跟着一起收，避免被车机状态栏或侧边栏挡住。"
 }

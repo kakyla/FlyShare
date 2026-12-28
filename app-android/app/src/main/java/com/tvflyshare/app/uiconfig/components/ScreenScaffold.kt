@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.tvflyshare.app.uiconfig.global.TvTheme
 import com.tvflyshare.app.uiconfig.global.WindowAdaptiveInfo
 import com.tvflyshare.app.uiconfig.global.WindowWidthClass
@@ -45,6 +46,7 @@ fun ScreenScaffold(
     topBar: (@Composable () -> Unit)? = null,
     scrollable: Boolean = true,
     applyBodyPadding: Boolean = true,
+    bodyTopPadding: Dp = TvTheme.dimens.spacingLg,
     content: @Composable (windowInfo: WindowAdaptiveInfo) -> Unit,
 ) {
     val windowInfo = rememberWindowAdaptiveInfo()
@@ -68,8 +70,10 @@ fun ScreenScaffold(
                 .then(
                     if (applyBodyPadding) {
                         Modifier.padding(
-                            horizontal = if (compact) TvTheme.dimens.spacingXl else TvTheme.dimens.spacing3Xl,
-                            vertical = TvTheme.dimens.spacingLg,
+                            start = if (compact) TvTheme.dimens.spacingXl else TvTheme.dimens.spacing3Xl,
+                            end = if (compact) TvTheme.dimens.spacingXl else TvTheme.dimens.spacing3Xl,
+                            top = bodyTopPadding,
+                            bottom = TvTheme.dimens.spacingLg,
                         )
                     } else {
                         Modifier

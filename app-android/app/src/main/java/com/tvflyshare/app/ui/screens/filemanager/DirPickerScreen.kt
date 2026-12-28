@@ -188,7 +188,9 @@ fun DirPickerScreen(
         }
     }
 
-    TVBackground {
+    // 目录选择器是叠在原页面之上的整页层（同窗口 overlay），必须自己铺不透明背景，
+    // 否则车机留白开启时各页跳过内层渐变，下层页面会透出来形成「两层画面」。
+    TVBackground(opaqueOverlay = true) {
         Column(modifier = Modifier.fillMaxSize()) {
             // TopBar
             Row(
